@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <!-- Brunswick Run Club: a runner's head leading three speed lines. -->
+  <rect width="160" height="160" fill="#c9401d"/>
+  <circle cx="117" cy="42" r="15" fill="#f6f3ec"/>
+  <g fill="#f6f3ec" transform="rotate(-28 80 80)">
+    <rect x="24" y="78" width="84" height="13" rx="6.5"/>
+    <rect x="38" y="100" width="62" height="13" rx="6.5"/>
+    <rect x="52" y="122" width="40" height="13" rx="6.5"/>
+  </g>
+</svg>

@@ -1,0 +1,68 @@
+import { useLayoutEffect, type ComponentType } from 'react';
+import { createRoutesFromElements, Navigate, Route, useLocation } from 'react-router';
+import { RequireAuth } from './auth/AuthProvider';
+import { AppShell } from './components/layout/AppShell';
+import Landing from './pages/Landing';
+import NotFound from './pages/NotFound';
+import AuthLayout from './pages/auth/AuthLayout';
+import SignIn from './pages/auth/SignIn';
+import SignUp from './pages/auth/SignUp';
+import { FEATURES } from './lib/features';
+
+/**
+ * Loads a page's code the first time someone goes there, so the landing and sign-in pages don't carry the
+ * whole app. The router waits for the code before it navigates, so links (and their view transitions)
+ * behave as before.
+ */
+const page = (load: () => Promise<{ default: ComponentType }>) => async () => ({ Component: (await load()).default });
+
+export function ScrollToTop() {
+  const { pathname, hash } = useLocation();
+  useLayoutEffect(() => {
+    if (hash) {
+      document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo(0, 0);
+    }
+  }, [pathname, hash]);
+  return null;
+}
+
+// Registered as data routes (see main.tsx) so links can use the View Transitions API.
+export const appRoutes = createRoutesFromElements(
+  <>
+    <Route path="/" element={<Landing />} />
+    <Route element={<AuthLayout />}>
+      <Route path="/signin" element={<SignIn />} />
+      <Route path="/signup" element={<SignUp />} />
+      <Route path="/forgot-password" lazy={page(() => import('./pages/auth/ForgotPassword'))} />
+      <Route path="/reset-password" lazy={page(() => import('./pages/auth/ResetPassword'))} />
+    </Route>
+    <Route path="/h/:handle" lazy={page(() => import('./pages/public/HostPublicProfile'))} />
+    <Route path="/invite/:token" lazy={page(() => import('./pages/invite/InvitePage'))} />
+    <Route
+      element={
+        <RequireAuth>
+          <AppShell />
+        </RequireAuth>
+      }
+    >
+      <Route path="/home" lazy={page(() => import('./pages/personal/Home'))} />
+      <Route path="/account" lazy={page(() => import('./pages/personal/Account'))} />
+      <Route path="/hosts/new" lazy={page(() => import('./pages/hosts/CreateHost'))} />
+      <Route path="/manage/:handle" lazy={page(() => import('./pages/host/HostWorkspaceLayout'))}>
+        <Route index lazy={page(() => import('./pages/host/Overview'))} />
+        {/* Hidden until Module 2 (decision E-1): an old link to the schedule lands on the workspace overview. */}
+        {FEATURES.schedule ? (
+          <Route path="schedule" lazy={page(() => import('./pages/host/Schedule'))} />
+        ) : (
+          <Route path="schedule" element={<Navigate to=".." replace />} />
+        )}
+        <Route path="profile" lazy={page(() => import('./pages/host/ProfileEditor'))} />
+        <Route path="team" lazy={page(() => import('./pages/host/Team'))} />
+        <Route path="settings" lazy={page(() => import('./pages/host/Settings'))} />
+      </Route>
+    </Route>
+    <Route path="*" element={<NotFound />} />
+  </>,
+);

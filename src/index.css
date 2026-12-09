@@ -1,0 +1,242 @@
+@import "tailwindcss";
+
+/*
+ * Joinio visual system — PROPOSAL for product-owner review.
+ * Warm paper + ink, one accent (ember), per-host workspace colours.
+ */
+@theme {
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Bricolage Grotesque", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+
+  --color-paper: #f6f3ec;
+  --color-paper-2: #ece5d7;
+  --color-surface: #ffffff;
+  --color-ink: #17150f;
+  --color-ink-2: #3b362e;
+  --color-ink-3: #5f594e;
+  --color-line: #dcd4c4;
+  --color-line-strong: #c3b9a4;
+
+  --color-ember: #d9431f;
+  --color-ember-strong: #b8361a;
+  --color-ember-soft: #fbe5dc;
+
+  --color-success: #1d7348;
+  --color-success-soft: #dcf0e3;
+  --color-warn: #8a5600;
+  --color-warn-soft: #f9edd2;
+  --color-danger: #b42318;
+  --color-danger-soft: #fbe3e0;
+  --color-info: #2b4acb;
+  --color-info-soft: #e1e7fb;
+
+  --radius-card: 1.25rem;
+  /* Resting cards sit just off the page, so white on paper reads as a surface rather than a wash. */
+  --shadow-card: 0 1px 0 rgb(23 21 15 / 0.05), 0 4px 14px -8px rgb(23 21 15 / 0.16);
+  --shadow-lift: 0 1px 0 rgb(23 21 15 / 0.04), 0 10px 30px -14px rgb(23 21 15 / 0.22);
+  --shadow-pop: 0 2px 4px rgb(23 21 15 / 0.04), 0 18px 48px -12px rgb(23 21 15 / 0.28);
+
+  /* Motion: one settle curve for things arriving, one gentle overshoot for things you press or confirm. */
+  --ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --animate-rise: rise 0.22s var(--ease-settle);
+  --animate-fade: fade 0.18s ease-out;
+  /* Menus grow out of the control that opened them; pair with an origin-* class. */
+  --animate-pop: pop 0.2s var(--ease-settle);
+  --animate-dialog-in: dialog-in 0.28s var(--ease-settle);
+  --animate-sheet-in: sheet-in 0.34s var(--ease-settle);
+  --animate-check-pop: check-pop 0.42s var(--ease-spring) both;
+  --animate-nudge: nudge 0.4s ease-in-out;
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pop {
+    from { opacity: 0; transform: translateY(-4px) scale(0.96); }
+  }
+  @keyframes dialog-in {
+    from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  }
+  @keyframes sheet-in {
+    from { opacity: 0.4; transform: translateX(40px); }
+  }
+  @keyframes check-pop {
+    0% { opacity: 0; transform: scale(0.4); }
+    100% { opacity: 1; transform: scale(1); }
+  }
+  @keyframes nudge {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-4px); }
+    40% { transform: translateX(4px); }
+    60% { transform: translateX(-2px); }
+    80% { transform: translateX(2px); }
+  }
+}
+
+/* ---------- Motion ---------- */
+@keyframes kenburns {
+  from { transform: scale(1.02) translate3d(0, 0, 0); }
+  to { transform: scale(1.14) translate3d(-1.5%, -1%, 0); }
+}
+@keyframes progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes marquee {
+  to { transform: translate3d(-50%, 0, 0); }
+}
+@keyframes deck-out {
+  0% { transform: var(--deck-0); z-index: 40; }
+  45% { transform: translate3d(-62%, 4%, 0) rotate(-11deg) scale(0.96); z-index: 40; }
+  46% { z-index: 1; }
+  100% { transform: var(--deck-back); z-index: 1; }
+}
+@keyframes word-in {
+  from { transform: translateY(70%); opacity: 0; filter: blur(6px); }
+  to { transform: translateY(0); opacity: 1; filter: blur(0); }
+}
+@keyframes word-out {
+  from { transform: translateY(0); opacity: 1; filter: blur(0); }
+  to { transform: translateY(-70%); opacity: 0; filter: blur(6px); }
+}
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(32px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes vt-out {
+  to { opacity: 0; transform: translateY(-10px); }
+}
+@keyframes vt-in {
+  from { opacity: 0; transform: translateY(14px); }
+}
+/* Loader: the logo's two circles drifting together and apart while they turn. */
+@keyframes join-a {
+  50% { translate: 3px 0; }
+}
+@keyframes join-b {
+  50% { translate: -3px 0; opacity: 1; }
+}
+@keyframes shimmer {
+  from { background-position: 150% 0; }
+  to { background-position: -50% 0; }
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.94); }
+}
+@keyframes toast-out {
+  to { opacity: 0; transform: translateY(8px) scale(0.96); }
+}
+@keyframes toast-timer {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@keyframes ping-once {
+  from { transform: scale(1); opacity: 0.55; }
+  to { transform: scale(2.1); opacity: 0; }
+}
+
+/*
+ * Press feedback for anything tappable: a quick squeeze that springs back on release.
+ * Works on touch, where hover styles never apply (Tailwind v4 only applies hover: on hover-capable pointers).
+ */
+@utility press {
+  transition-property: background-color, border-color, color, box-shadow, scale;
+  transition-duration: 150ms, 150ms, 150ms, 150ms, 280ms;
+  transition-timing-function: ease-out, ease-out, ease-out, ease-out, var(--ease-spring);
+  &:active { scale: 0.97; }
+}
+
+/* Loading placeholder: a soft sheen crossing the block instead of a blink. */
+@utility shimmer {
+  background-color: var(--color-paper-2);
+  background-image: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.6) 50%, transparent 70%);
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  /* Resting position keeps the sheen off-block, so with reduced motion the block is plain. */
+  background-position: -50% 0;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+/* Scroll-linked reveal where supported; content simply shows elsewhere. */
+@utility reveal {
+  @supports (animation-timeline: view()) {
+    animation: reveal linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 70%;
+  }
+}
+
+/* Page-to-page transitions (View Transitions API, via React Router's viewTransition). */
+::view-transition-old(root) { animation: vt-out 0.2s cubic-bezier(0.4, 0, 1, 1) both; }
+::view-transition-new(root) { animation: vt-in 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) 0.06s both; }
+::view-transition-group(*) { animation-duration: 0.48s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+::view-transition-old(*),
+::view-transition-new(*) { height: 100%; object-fit: cover; overflow: clip; }
+.vt-header { view-transition-name: site-header; }
+::view-transition-group(site-header) { animation: none; }
+::view-transition-old(site-header) { display: none; }
+::view-transition-new(site-header) { animation: none; }
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    min-height: 100dvh;
+    font-size: 15px;
+    line-height: 1.55;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.08;
+    text-wrap: balance;
+  }
+
+  p { text-wrap: pretty; }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ember);
+    outline-offset: 2px;
+  }
+
+  ::selection { background: var(--color-ember-soft); color: var(--color-ink); }
+
+  dialog::backdrop {
+    background: rgb(23 21 15 / 0.42);
+    animation: fade 0.18s ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      animation-timeline: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+    ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+    /* The toast's timer bar is also its clock, so it keeps real time; a thin shrinking bar isn't vestibular motion. */
+    .toast-timer { animation-duration: var(--toast-ms) !important; }
+  }
+}
+
+@utility eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-ink-3);
+}

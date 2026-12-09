@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <!-- Clay & Co.: a thrown pot sitting on the wheel. -->
+  <rect width="160" height="160" fill="#9a5800"/>
+  <rect x="61" y="30" width="38" height="9" rx="4.5" fill="#f6f3ec"/>
+  <path fill="#f6f3ec" d="M67 38 H93 V46 C93 51 90 53 90 58 C107 65 117 80 116 98 C115 116 101 124 80 124 C59 124 45 116 44 98 C43 80 53 65 70 58 C70 53 67 51 67 46 Z"/>
+  <path d="M51 94 C67 101 93 101 109 94" fill="none" stroke="#9a5800" stroke-width="5" stroke-linecap="round"/>
+  <rect x="34" y="130" width="92" height="9" rx="4.5" fill="#f8eacb"/>
+</svg>
