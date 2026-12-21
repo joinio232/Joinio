@@ -355,6 +355,9 @@ const ALL_OWNER_PERMISSIONS = [
   'team.invite',
   'team.manage',
   'team.permissions',
+  'events.manage',
+  'tickets.manage',
+  'classes.manage',
   'schedule.manage',
   'payments.settings',
 ];
