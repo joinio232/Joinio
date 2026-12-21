@@ -1,242 +1,267 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { CalendarPlus } from 'lucide-react';
-import { useId, useState, type FormEvent } from 'react';
-import { ScheduleBoard } from '../../components/schedule/ScheduleBoard';
+import { CalendarDays, CalendarPlus, List, Search, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { DateFilterBar, getDateBounds, INITIAL_DATE_FILTER, matchesDateFilter, type DateFilterValue } from '../../components/schedule/DateFilterBar';
+import { ScheduleBoard, ScheduleRow } from '../../components/schedule/ScheduleBoard';
 import { ErrorState } from '../../components/StateViews';
-import { Button } from '../../components/ui/Button';
-import { Dialog } from '../../components/ui/Dialog';
-import { FieldShell, FormError, inputClasses, TextField } from '../../components/ui/Field';
+import { ButtonLink } from '../../components/ui/Button';
+import { inputClasses } from '../../components/ui/Field';
 import { Skeleton } from '../../components/ui/Spinner';
-import { useToast } from '../../components/ui/Toast';
-import { api, ApiError, errorMessage, type ActivityKind, type ActivityView, type WorkspaceHost } from '../../lib/backend';
 import { cx } from '../../lib/cx';
-import { dayKey, dayLabel, formatTime } from '../../lib/format';
-import { useRefreshAll, useWorkspace } from '../../lib/queries';
+import { useHostSchedule, useWorkspace } from '../../lib/queries';
+import { formatDayInZone, getZoneParts } from '../../lib/timezone';
 
-const DURATIONS = [30, 45, 50, 60, 75, 90, 120, 150, 180];
-const KIND_COPY: Record<ActivityKind, string> = { class: 'Class', event: 'Event' };
-
-function ScheduleDialog({ host, open, onClose }: { host: WorkspaceHost; open: boolean; onClose: () => void }) {
-  const toast = useToast();
-  const refreshAll = useRefreshAll();
-  const formId = useId();
-  const kinds: ActivityKind[] = host.activityFocus === 'classes' ? ['class'] : host.activityFocus === 'events' ? ['event'] : ['class', 'event'];
-  const tomorrow = () => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return dayKey(d);
-  };
-  const blank = () => ({ kind: kinds[0], title: '', date: tomorrow(), time: '18:00', durationMinutes: 60, capacity: '', location: '', leader: '' });
-  const [form, setForm] = useState(blank);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const set = (key: keyof ReturnType<typeof blank>) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }));
-
-  const save = useMutation({
-    mutationFn: () =>
-      api.scheduleActivity(host.id, {
-        ...form,
-        durationMinutes: Number(form.durationMinutes),
-        capacity: form.capacity.trim() === '' ? null : Number(form.capacity),
-      }),
-    onSuccess: (a) => {
-      toast.success(`${a.title} is on the schedule for ${dayLabel(new Date(a.startsAt))}, ${formatTime(a.startsAt)}.`);
-      refreshAll();
-      close();
-    },
-    onError: (err) => {
-      if (err instanceof ApiError) setFieldErrors(err.fieldErrors);
-    },
-  });
-
-  const close = () => {
-    setForm(blank());
-    setFieldErrors({});
-    save.reset();
-    onClose();
-  };
-
-  const onSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const errs: Record<string, string> = {};
-    if (!form.title.trim()) errs.title = 'Give it a name.';
-    setFieldErrors(errs);
-    if (Object.keys(errs).length === 0) save.mutate();
-  };
-
-  const noun = kinds.length === 1 ? KIND_COPY[kinds[0]].toLowerCase() : 'class or event';
-
-  return (
-    <Dialog
-      open={open}
-      onClose={close}
-      title={`Schedule a ${noun}`}
-      description="It appears on your public page straight away. Booking isn’t open yet, so nobody can reserve a spot."
-      footer={
-        <>
-          <Button variant="ghost" onClick={close} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" form={formId} loading={save.isPending}>
-            Add to schedule
-          </Button>
-        </>
-      }
-    >
-      <form id={formId} onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
-        <FormError message={save.isError && Object.keys(fieldErrors).length === 0 ? errorMessage(save.error) : null} />
-        {kinds.length > 1 && (
-          <fieldset>
-            <legend className="text-sm font-medium">Type</legend>
-            <div className="mt-2 inline-flex rounded-full border border-line-strong p-1">
-              {kinds.map((k) => (
-                <label
-                  key={k}
-                  className={cx(
-                    'cursor-pointer rounded-full px-4 py-1.5 text-sm font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ember',
-                    form.kind === k ? 'bg-ink text-paper' : 'text-ink-2 hover:text-ink',
-                  )}
-                >
-                  <input type="radio" name="kind" value={k} checked={form.kind === k} onChange={set('kind')} className="sr-only" />
-                  {KIND_COPY[k]}
-                </label>
-              ))}
-            </div>
-            {fieldErrors.kind && <p className="mt-1.5 text-[13px] text-danger">{fieldErrors.kind}</p>}
-          </fieldset>
-        )}
-        <TextField label="Name" value={form.title} onChange={set('title')} error={fieldErrors.title} maxLength={80} placeholder="e.g. Reformer Foundations" />
-        <div className="grid gap-5 sm:grid-cols-2">
-          <TextField label="Date" type="date" value={form.date} min={dayKey(new Date())} onChange={set('date')} error={fieldErrors.date} />
-          <TextField label="Start time" type="time" value={form.time} onChange={set('time')} />
-        </div>
-        <div className="grid gap-5 sm:grid-cols-2">
-          <FieldShell id={`${formId}-duration`} label="Length" error={fieldErrors.durationMinutes}>
-            <select id={`${formId}-duration`} value={form.durationMinutes} onChange={set('durationMinutes')} className={cx(inputClasses, 'h-11')}>
-              {DURATIONS.map((m) => (
-                <option key={m} value={m}>
-                  {m < 60 ? `${m} minutes` : m % 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m / 60} hour${m > 60 ? 's' : ''}`}
-                </option>
-              ))}
-            </select>
-          </FieldShell>
-          <TextField
-            label="Spaces"
-            optional
-            type="number"
-            inputMode="numeric"
-            min={1}
-            value={form.capacity}
-            onChange={set('capacity')}
-            error={fieldErrors.capacity}
-            hint="Leave empty for no limit."
-          />
-        </div>
-        <TextField label="Location" optional value={form.location} onChange={set('location')} error={fieldErrors.location} maxLength={80} placeholder="e.g. Studio 1" />
-        <TextField label="Instructor or leader" optional value={form.leader} onChange={set('leader')} error={fieldErrors.leader} maxLength={80} />
-      </form>
-    </Dialog>
-  );
-}
+type KindFilter = 'all' | 'class_session' | 'event';
+type StatusFilter = 'upcoming' | 'all' | 'draft' | 'cancelled' | 'past';
+type ViewMode = 'calendar' | 'list';
 
 export default function Schedule() {
   const ws = useWorkspace();
   const { host } = ws;
-  const toast = useToast();
-  const refreshAll = useRefreshAll();
-  const canManage = ws.permissions.includes('schedule.manage');
-  const [creating, setCreating] = useState(false);
-  const [cancelTarget, setCancelTarget] = useState<ActivityView | null>(null);
+  const hostTz = host.timezone || 'Australia/Melbourne';
+  const scheduleQuery = useHostSchedule(host.id);
 
-  const query = useQuery({ queryKey: ['schedule', host.id], queryFn: () => api.listSchedule(host.id) });
-  const cancel = useMutation({
-    mutationFn: (a: ActivityView) => api.cancelActivity(host.id, a.id),
-    onSuccess: (a) => {
-      toast.success(`${a.title} on ${dayLabel(new Date(a.startsAt))} is cancelled.`);
-      refreshAll();
-      setCancelTarget(null);
-    },
-  });
+  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('upcoming');
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>(INITIAL_DATE_FILTER);
+  const [search, setSearch] = useState('');
+  const [viewMode, setViewMode] = useState<ViewMode>('list');
 
-  const upcoming = query.data?.filter((a) => a.status === 'scheduled' && Date.parse(a.startsAt) > Date.now()).length ?? 0;
+  const bounds = useMemo(() => getDateBounds(hostTz), [hostTz]);
+  const canManageEvents = ws.permissions.includes('events.manage');
+  const canManageClasses = ws.permissions.includes('classes.manage');
+
+  const filtered = useMemo(() => {
+    const nowMs = Date.now();
+    const q = search.trim().toLowerCase();
+
+    return (scheduleQuery.data ?? []).filter((item) => {
+      if (kindFilter !== 'all' && item.sourceKind !== kindFilter) return false;
+
+      if (statusFilter === 'upcoming') {
+        if ((item.status !== 'published' && item.status !== 'scheduled') || Date.parse(item.endsAt) <= nowMs) return false;
+      } else if (statusFilter === 'draft') {
+        if (item.status !== 'draft') return false;
+      } else if (statusFilter === 'cancelled') {
+        if (item.status !== 'cancelled') return false;
+      } else if (statusFilter === 'past') {
+        if (Date.parse(item.endsAt) > nowMs || item.status === 'draft') return false;
+      }
+
+      if (!matchesDateFilter(item.startsAt, dateFilter, bounds, item.timezone)) return false;
+
+      if (q) {
+        const hay = `${item.title} ${item.categoryName} ${item.location} ${item.leader} ${item.city} ${item.suburb}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [scheduleQuery.data, kindFilter, statusFilter, dateFilter, bounds, search]);
+
+  const groupedDays = useMemo(() => {
+    const map = new Map<string, { label: string; items: typeof filtered }>();
+    for (const item of filtered) {
+      const tz = item.timezone || hostTz;
+      const key = getZoneParts(item.startsAt, tz).dateStr;
+      const bucket = map.get(key);
+      if (bucket) bucket.items.push(item);
+      else map.set(key, { label: formatDayInZone(key, tz), items: [item] });
+    }
+    return Array.from(map.entries());
+  }, [filtered, hostTz]);
+
+  if (scheduleQuery.isPending) {
+    return (
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-[74px] w-full !rounded-2xl" />
+        <Skeleton className="h-28 w-full !rounded-card" />
+        <Skeleton className="h-28 w-full !rounded-card" />
+      </div>
+    );
+  }
+  if (scheduleQuery.isError) return <ErrorState error={scheduleQuery.error} onRetry={() => scheduleQuery.refetch()} />;
 
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="text-3xl">Schedule</h2>
-          <p className="mt-1 text-ink-2">
-            {query.data ? `${upcoming} upcoming ${upcoming === 1 ? 'session' : 'sessions'}. ` : ''}
-            {canManage ? 'Everything here is visible on your public page.' : 'Only Owners can add or cancel sessions for now.'}
+          <h2 className="text-2xl">Schedule</h2>
+          <p className="mt-1 text-sm text-ink-2">
+            Persisted class sessions and event dates for {host.name} ({hostTz}).
           </p>
         </div>
-        {canManage && (
-          <Button onClick={() => setCreating(true)}>
-            <CalendarPlus className="size-4" aria-hidden="true" />
-            Schedule {host.activityFocus === 'events' ? 'an event' : host.activityFocus === 'classes' ? 'a class' : 'something'}
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {canManageEvents && (
+            <ButtonLink to="../events/new" variant="secondary" size="sm">
+              <CalendarPlus className="size-4" aria-hidden="true" />
+              New event
+            </ButtonLink>
+          )}
+          {canManageClasses && (
+            <ButtonLink to="../classes/new" variant="secondary" size="sm">
+              <CalendarPlus className="size-4" aria-hidden="true" />
+              New class
+            </ButtonLink>
+          )}
+        </div>
       </div>
 
-      <div className="mt-8">
-        {query.isPending ? (
-          <div className="flex flex-col gap-3">
-            <Skeleton className="h-[74px] w-full !rounded-2xl" />
-            <Skeleton className="h-28 w-full !rounded-card" />
-            <Skeleton className="h-28 w-full !rounded-card" />
-          </div>
-        ) : query.isError ? (
-          <ErrorState error={query.error} onRetry={() => query.refetch()} />
-        ) : (
-          <>
-            <ScheduleBoard
-              label={`${host.name} schedule`}
-              activities={query.data}
-              days={21}
-              renderAction={
-                canManage
-                  ? (a) =>
-                      a.status === 'scheduled' &&
-                      Date.parse(a.startsAt) > Date.now() && (
-                        <Button variant="ghost" size="sm" onClick={() => setCancelTarget(a)}>
-                          Cancel
-                          <span className="sr-only">
-                            {' '}
-                            {a.title}, {dayLabel(new Date(a.startsAt))} {formatTime(a.startsAt)}
-                          </span>
-                        </Button>
-                      )
-                  : undefined
-              }
+      <section aria-label="Schedule filters" className="flex flex-col gap-4 rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative min-w-56 flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search title, category, location or instructor…"
+              aria-label="Search schedule"
+              className={cx(inputClasses, 'h-10 pr-9 pl-9 text-sm')}
             />
-            {/* Booking isn't built, so the seeded "going" / "spots left" figures must not pass as real. */}
-            <p className="mt-4 text-sm text-ink-3">Booking through Joinio isn’t open yet. Spaces taken on the sample sessions are demo data.</p>
-          </>
-        )}
-      </div>
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Clear search"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1 text-ink-3 hover:bg-paper-2 hover:text-ink"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
 
-      {canManage && <ScheduleDialog host={host} open={creating} onClose={() => setCreating(false)} />}
-      <Dialog
-        open={cancelTarget !== null}
-        onClose={() => !cancel.isPending && setCancelTarget(null)}
-        title={`Cancel ${cancelTarget?.title ?? 'this session'}?`}
-        description={
-          cancelTarget
-            ? `${dayLabel(new Date(cancelTarget.startsAt))} at ${formatTime(cancelTarget.startsAt)}. It stays on your public page marked as cancelled, so regulars know not to come.`
-            : undefined
-        }
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setCancelTarget(null)} disabled={cancel.isPending}>
-              Keep it
-            </Button>
-            <Button variant="danger" loading={cancel.isPending} onClick={() => cancelTarget && cancel.mutate(cancelTarget)}>
-              Cancel session
-            </Button>
-          </>
-        }
-      >
-        <FormError message={cancel.isError ? errorMessage(cancel.error) : null} />
-      </Dialog>
+          <div className="inline-flex rounded-full border border-line bg-paper p-0.5" role="group" aria-label="Schedule view">
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              aria-pressed={viewMode === 'list'}
+              className={cx(
+                'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                viewMode === 'list' ? 'bg-ink text-paper' : 'text-ink-2 hover:text-ink',
+              )}
+            >
+              <List className="size-3.5" aria-hidden="true" />
+              List
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('calendar')}
+              aria-pressed={viewMode === 'calendar'}
+              className={cx(
+                'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                viewMode === 'calendar' ? 'bg-ink text-paper' : 'text-ink-2 hover:text-ink',
+              )}
+            >
+              <CalendarDays className="size-3.5" aria-hidden="true" />
+              14-day strip
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { id: 'all', label: 'All types' },
+              { id: 'class_session', label: 'Classes' },
+              { id: 'event', label: 'Events' },
+            ] as const
+          ).map((k) => (
+            <button
+              key={k.id}
+              type="button"
+              aria-pressed={kindFilter === k.id}
+              onClick={() => setKindFilter(k.id)}
+              className={cx(
+                'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                kindFilter === k.id ? 'border-ink bg-ink text-paper' : 'border-line bg-paper text-ink-2 hover:border-ink/40',
+              )}
+            >
+              {k.label}
+            </button>
+          ))}
+
+          <span className="mx-1 hidden h-4 w-px bg-line sm:block" aria-hidden="true" />
+
+          {(
+            [
+              { id: 'upcoming', label: 'Upcoming active' },
+              { id: 'all', label: 'All statuses' },
+              { id: 'draft', label: 'Event drafts' },
+              { id: 'cancelled', label: 'Cancelled' },
+              { id: 'past', label: 'Past' },
+            ] as const
+          ).map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              aria-pressed={statusFilter === s.id}
+              onClick={() => setStatusFilter(s.id)}
+              className={cx(
+                'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                statusFilter === s.id ? 'border-ink bg-ink text-paper' : 'border-line bg-paper text-ink-2 hover:border-ink/40',
+              )}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+
+        <DateFilterBar value={dateFilter} onChange={setDateFilter} timeZone={hostTz} />
+      </section>
+
+      {filtered.length === 0 ? (
+        <div className="flex flex-col items-center rounded-card border border-dashed border-line-strong px-6 py-12 text-center">
+          <div className="grid size-12 place-items-center rounded-2xl bg-[var(--host-soft)] text-[var(--host)]">
+            <CalendarDays className="size-5" aria-hidden="true" />
+          </div>
+          <h3 className="mt-4 text-xl">No matching schedule items</h3>
+          <p className="mt-1 max-w-md text-sm text-ink-2">
+            Create an event or generate recurring class sessions from Events &amp; Classes to populate your schedule.
+          </p>
+        </div>
+      ) : viewMode === 'calendar' ? (
+        <ScheduleBoard
+          label={`${host.name} schedule`}
+          items={filtered}
+          timeZone={hostTz}
+          hostCoverUrl={host.coverUrl}
+          renderAction={(item) => (
+            <ButtonLink
+              to={item.sourceKind === 'event' ? `../events/${item.sourceId}` : `../classes/${item.parentSeriesId}`}
+              variant="secondary"
+              size="sm"
+            >
+              {item.sourceKind === 'event' ? 'Manage event' : 'Manage class'}
+            </ButtonLink>
+          )}
+        />
+      ) : (
+        <div className="flex flex-col gap-8">
+          {groupedDays.map(([dateKey, group]) => (
+            <section key={dateKey}>
+              <h3 className="eyebrow">{group.label}</h3>
+              <ul className="mt-3 flex flex-col gap-3">
+                {group.items.map((item, idx) => (
+                  <ScheduleRow
+                    key={item.id}
+                    item={item}
+                    fallbackImageUrl={host.coverUrl}
+                    index={idx}
+                    action={
+                      <ButtonLink
+                        to={item.sourceKind === 'event' ? `../events/${item.sourceId}` : `../classes/${item.parentSeriesId}`}
+                        variant="secondary"
+                        size="sm"
+                      >
+                        {item.sourceKind === 'event' ? 'Manage event' : 'Manage class'}
+                      </ButtonLink>
+                    }
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -641,6 +641,68 @@ function auditSentence(entry: AuditView): ReactNode {
           {entry.detail && ` on ${formatDate(entry.detail)}`}
         </>
       );
+    case 'event.created':
+      return <>{actor} created event draft {entry.subject}</>;
+    case 'event.updated':
+      return <>{actor} updated event {entry.subject}</>;
+    case 'event.published':
+      return <>{actor} published event {entry.subject}</>;
+    case 'event.unpublished':
+      return <>{actor} moved event {entry.subject} back to draft</>;
+    case 'event.cancelled':
+      return (
+        <>
+          {actor} cancelled event {entry.subject}
+          {entry.detail && ` (${entry.detail})`}
+        </>
+      );
+    case 'ticket_type.upserted':
+      return (
+        <>
+          {actor} saved ticket tier {entry.subject}
+          {entry.detail && ` (${entry.detail})`}
+        </>
+      );
+    case 'ticket_type.deleted':
+      return <>{actor} removed draft ticket tier {entry.subject}</>;
+    case 'class_series.created':
+      return <>{actor} created class offering {entry.subject}</>;
+    case 'class_series.updated':
+      return <>{actor} updated class offering {entry.subject}</>;
+    case 'class_series.status_changed':
+      return (
+        <>
+          {actor} marked class {entry.subject} as {entry.detail ?? 'updated'}
+        </>
+      );
+    case 'class_slots.updated':
+      return (
+        <>
+          {actor} updated recurring slots for {entry.subject}
+          {entry.detail && ` (${entry.detail})`}
+        </>
+      );
+    case 'class_slot.upserted':
+      return <>{actor} saved a recurring slot for {entry.subject}</>;
+    case 'class_slot.deactivated':
+      return <>{actor} deactivated a recurring slot for {entry.subject}</>;
+    case 'class_sessions.generated':
+      return (
+        <>
+          {actor} generated {entry.detail ?? 'sessions'} for {entry.subject}
+        </>
+      );
+    case 'class_session.created':
+      return <>{actor} added a single class session for {entry.subject}</>;
+    case 'class_session.updated':
+      return <>{actor} updated an individual session of {entry.subject}</>;
+    case 'class_session.cancelled':
+      return (
+        <>
+          {actor} cancelled a session of {entry.subject}
+          {entry.detail && ` (${entry.detail})`}
+        </>
+      );
   }
 }
 
@@ -817,7 +879,7 @@ export default function Team() {
             {canChangeAccess && members.isSuccess && <PaymentSettingsCard hostId={host.id} hostName={host.name} members={members.data} />}
             {canManage && (
               <Card>
-                <CardHeader title="Activity" description="Invitations and access changes." />
+                <CardHeader title="Activity" description="Events, classes, invitations and access changes." />
                 {audit.isPending ? (
                   <div className="p-6">
                     <Skeleton className="h-40" />

@@ -1,11 +1,11 @@
 import { useMutation } from '@tanstack/react-query';
 import { ArrowRight, Check } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { NoPermissionPanel } from '../../components/StateViews';
 import { HostMark } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
-import { FormError } from '../../components/ui/Field';
+import { FormError, inputClasses } from '../../components/ui/Field';
 import { RadioCard } from '../../components/ui/RadioCard';
 import { useToast } from '../../components/ui/Toast';
 import { ACTIVITY_FOCUS, api, errorMessage, HOST_COLORS, HOST_TYPES, type ActivityFocus, type HostColor, type HostType, type WorkspaceHost } from '../../lib/backend';
@@ -14,6 +14,7 @@ import { cx } from '../../lib/cx';
 import { HOST_COLOR_TOKENS, hostVars } from '../../lib/hostColors';
 import { ACTIVITY_FOCUS_DETAILS, ACTIVITY_FOCUS_LABELS, HOST_TYPE_DETAILS, HOST_TYPE_LABELS } from '../../lib/labels';
 import { useRefreshAll, useWorkspace } from '../../lib/queries';
+import { COMMON_TIMEZONES } from '../../lib/timezone';
 
 /**
  * A small stand-in for where the colour shows: the workspace header (band, rule, tab), the Home card
@@ -63,10 +64,16 @@ function ColorPreview({ host, color }: { host: WorkspaceHost; color: HostColor }
 function SettingsForm({ host }: { host: WorkspaceHost }) {
   const toast = useToast();
   const refreshAll = useRefreshAll();
+  const tzId = useId();
   const [hostType, setHostType] = useState<HostType>(host.hostType);
   const [focus, setFocus] = useState<ActivityFocus>(host.activityFocus);
   const [color, setColor] = useState<HostColor>(host.color);
-  const dirty = hostType !== host.hostType || focus !== host.activityFocus || color !== host.color;
+  const [timezone, setTimezone] = useState<string>(host.timezone || 'Australia/Melbourne');
+  const dirty =
+    hostType !== host.hostType ||
+    focus !== host.activityFocus ||
+    color !== host.color ||
+    timezone !== (host.timezone || 'Australia/Melbourne');
   const previewing = color !== host.color;
 
   // Try the colour on the real workspace (header rule and workspace band) while choosing.
@@ -75,7 +82,7 @@ function SettingsForm({ host }: { host: WorkspaceHost }) {
   useEffect(() => () => setColorPreview(null), []);
 
   const save = useMutation({
-    mutationFn: () => api.updateHostSettings(host.id, { hostType, activityFocus: focus, color }),
+    mutationFn: () => api.updateHostSettings(host.id, { hostType, activityFocus: focus, color, timezone }),
     onSuccess: () => {
       toast.success('Settings saved.');
       refreshAll();
@@ -150,6 +157,30 @@ function SettingsForm({ host }: { host: WorkspaceHost }) {
         </fieldset>
       </Card>
 
+      <Card>
+        <CardHeader title="Time zone" description="Default time zone used when scheduling new events and classes for this host." />
+        <div className="p-5 sm:p-6">
+          <label htmlFor={tzId} className="mb-1.5 block text-sm font-medium text-ink">
+            Default host time zone
+          </label>
+          <select
+            id={tzId}
+            value={timezone}
+            onChange={(e) => setTimezone(e.target.value)}
+            className={cx(inputClasses, 'h-11 max-w-md')}
+          >
+            {COMMON_TIMEZONES.map((tz) => (
+              <option key={tz.value} value={tz.value}>
+                {tz.label}
+              </option>
+            ))}
+            {!COMMON_TIMEZONES.some((tz) => tz.value === timezone) && (
+              <option value={timezone}>{timezone}</option>
+            )}
+          </select>
+        </div>
+      </Card>
+
       <div className="flex flex-wrap items-center justify-end gap-3">
         {dirty && <p className="mr-auto text-sm text-ink-2">You have unsaved changes.</p>}
         <Button
@@ -159,6 +190,7 @@ function SettingsForm({ host }: { host: WorkspaceHost }) {
             setHostType(host.hostType);
             setFocus(host.activityFocus);
             setColor(host.color);
+            setTimezone(host.timezone || 'Australia/Melbourne');
           }}
         >
           Discard

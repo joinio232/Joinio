@@ -6,10 +6,10 @@ import { Card } from '../../components/ui/Card';
 import { Skeleton } from '../../components/ui/Spinner';
 import { api } from '../../lib/backend';
 import { cx } from '../../lib/cx';
-import { FEATURES } from '../../lib/features';
-import { dayLabel, formatTime, listWords } from '../../lib/format';
+import { listWords } from '../../lib/format';
 import { ACTIVITY_FOCUS_NOUN, permissionPhrase, ROLE_LABELS } from '../../lib/labels';
-import { useWorkspace } from '../../lib/queries';
+import { useHostSchedule, useWorkspace } from '../../lib/queries';
+import { formatDayInZone, formatTimeInZone } from '../../lib/timezone';
 
 /** A failed card query must say so, not fall back to "0" or "nothing scheduled". */
 function LoadError({ what, onRetry }: { what: string; onRetry: () => void }) {
@@ -31,8 +31,10 @@ export default function Overview() {
 
   const members = useQuery({ queryKey: ['members', host.id], queryFn: () => api.listMembers(host.id), enabled: ws.permissions.includes('team.view') });
   const invites = useQuery({ queryKey: ['invitations', host.id], queryFn: () => api.listInvitations(host.id), enabled: canInvite });
-  const schedule = useQuery({ queryKey: ['schedule', host.id], queryFn: () => api.listSchedule(host.id), enabled: FEATURES.schedule });
-  const comingUp = (schedule.data ?? []).filter((a) => a.status === 'scheduled' && Date.parse(a.startsAt) > Date.now()).slice(0, 4);
+  const schedule = useHostSchedule(host.id);
+  const comingUp = (schedule.data ?? [])
+    .filter((a) => (a.status === 'published' || a.status === 'scheduled') && Date.parse(a.endsAt) > Date.now())
+    .slice(0, 4);
 
   const activeMembers = members.data?.filter((m) => m.status === 'active') ?? [];
   const pendingInvites = invites.data?.filter((i) => i.status === 'pending') ?? [];
@@ -46,7 +48,7 @@ export default function Overview() {
     // No "invite your team" step: most hosts run on their own, so a complete page never depends on having a team.
   ];
   const abilities = ws.permissions
-    .filter((p) => p !== 'workspace.view' && (p !== 'schedule.manage' || FEATURES.schedule))
+    .filter((p) => p !== 'workspace.view')
     .map(permissionPhrase);
   const doneCount = checklist.filter((c) => c.done).length;
 
@@ -166,8 +168,6 @@ export default function Overview() {
           )}
         </Card>
 
-        {/* Hidden until Module 2 (decision E-1). */}
-        {FEATURES.schedule && (
         <Card className="p-5 sm:p-6">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-xl">Coming up</h2>
@@ -183,22 +183,36 @@ export default function Overview() {
           ) : schedule.isError ? (
             <LoadError what="the schedule" onRetry={() => schedule.refetch()} />
           ) : comingUp.length === 0 ? (
-            <p className="mt-2 text-sm text-ink-2">Nothing scheduled. {ACTIVITY_FOCUS_NOUN[host.activityFocus][0].toUpperCase() + ACTIVITY_FOCUS_NOUN[host.activityFocus].slice(1)} you add will show here and on your public page.</p>
+            <p className="mt-2 text-sm text-ink-2">
+              Nothing upcoming. Create {ACTIVITY_FOCUS_NOUN[host.activityFocus]} from the Events or Classes tabs to build your schedule.
+            </p>
           ) : (
             <ol className="mt-3 flex flex-col">
               {comingUp.map((a) => (
                 <li key={a.id} className="flex items-baseline gap-3 border-b border-line py-2.5 last:border-0">
-                  <span className="w-[4.5rem] shrink-0 text-[13px] font-semibold text-ink tabular-nums">{formatTime(a.startsAt)}</span>
+                  <span className="w-[4.75rem] shrink-0 text-[13px] font-semibold text-ink tabular-nums">
+                    {formatTimeInZone(a.startsAt, a.timezone)}
+                  </span>
                   <span className="min-w-0">
                     <span className="block truncate font-medium text-ink">{a.title}</span>
-                    <span className="block text-[13px] text-ink-3">{dayLabel(new Date(a.startsAt))}</span>
+                    <span className="block text-[13px] text-ink-3">
+                      {formatDayInZone(a.startsAt, a.timezone)} · {a.sourceKind === 'event' ? 'Event' : 'Class'}
+                    </span>
                   </span>
                 </li>
               ))}
             </ol>
           )}
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-3 text-xs font-semibold">
+            <Link to="events" className="text-ink-2 hover:text-ink hover:underline">
+              Events →
+            </Link>
+            <span className="text-line-strong" aria-hidden="true">·</span>
+            <Link to="classes" className="text-ink-2 hover:text-ink hover:underline">
+              Classes →
+            </Link>
+          </div>
         </Card>
-        )}
       </div>
     </div>
   );

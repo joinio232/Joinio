@@ -9,13 +9,14 @@ import { Skeleton } from '../../components/ui/Spinner';
 import { api, type HostAction } from '../../lib/backend';
 import { useDisplayedHostColor } from '../../lib/colorPreview';
 import { cx } from '../../lib/cx';
-import { FEATURES } from '../../lib/features';
 import { hostVars } from '../../lib/hostColors';
 import { HOST_TYPE_LABELS } from '../../lib/labels';
 
-const TABS: Array<{ to: string; label: string; end?: boolean; requires?: HostAction; hidden?: boolean }> = [
+const TABS: Array<{ to: string; label: string; end?: boolean; requires?: HostAction }> = [
   { to: '', label: 'Overview', end: true },
-  { to: 'schedule', label: 'Schedule', requires: 'workspace.view', hidden: !FEATURES.schedule },
+  { to: 'events', label: 'Events', requires: 'workspace.view' },
+  { to: 'classes', label: 'Classes', requires: 'workspace.view' },
+  { to: 'schedule', label: 'Schedule', requires: 'workspace.view' },
   { to: 'profile', label: 'Public profile', requires: 'profile.edit' },
   { to: 'team', label: 'Team', requires: 'team.view' },
   { to: 'settings', label: 'Settings', requires: 'settings.edit' },
@@ -58,7 +59,7 @@ export default function HostWorkspaceLayout() {
 
   const ws = query.data;
   const { host } = ws;
-  const tabs = TABS.filter((t) => !t.hidden && (!t.requires || ws.permissions.includes(t.requires)));
+  const tabs = TABS.filter((t) => !t.requires || ws.permissions.includes(t.requires));
 
   return (
     <div style={hostVars(color ?? host.color)}>
@@ -73,8 +74,9 @@ export default function HostWorkspaceLayout() {
             <img
               src={host.coverUrl}
               alt=""
-              className="size-full object-cover opacity-25 [mask-image:linear-gradient(to_left,black_35%,transparent)] sm:opacity-100"
+              className="size-full object-cover opacity-25 [mask-image:linear-gradient(to_left,black_35%,transparent)] sm:opacity-90"
             />
+            <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[color-mix(in_oklab,var(--host)_16%,var(--host-soft))] via-[color-mix(in_oklab,var(--host)_16%,var(--host-soft))]/75 to-transparent" />
           </div>
         )}
         <div className="relative mx-auto max-w-6xl px-4 pt-8 sm:px-6 sm:pt-10">
@@ -100,7 +102,7 @@ export default function HostWorkspaceLayout() {
               </ButtonLink>
             </div>
           </div>
-          <nav aria-label={`${host.name} workspace`} className="mt-7 -mb-px flex gap-1 overflow-x-auto">
+          <nav aria-label={`${host.name} workspace`} className="mt-7 -mb-px flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {tabs.map((tab) => (
               <NavLink
                 key={tab.label}
