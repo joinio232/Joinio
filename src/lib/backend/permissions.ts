@@ -19,6 +19,9 @@ export const HOST_ACTIONS = [
   'team.invite',
   'team.manage',
   'team.permissions',
+  'events.manage',
+  'tickets.manage',
+  'classes.manage',
   'schedule.manage',
   'payments.settings',
 ] as const;
@@ -32,7 +35,17 @@ export type HostAction = (typeof HOST_ACTIONS)[number];
  *   Owner so the Owner's overall control of the host account is preserved.
  * - 'payments.settings': assigned to one member through the holder, never granted in bulk.
  */
-export const GRANTABLE_PERMISSIONS = ['profile.edit', 'settings.edit', 'team.view', 'team.invite', 'team.manage', 'schedule.manage'] as const;
+export const GRANTABLE_PERMISSIONS = [
+  'profile.edit',
+  'settings.edit',
+  'team.view',
+  'team.invite',
+  'team.manage',
+  'events.manage',
+  'tickets.manage',
+  'classes.manage',
+  'schedule.manage',
+] as const;
 export type GrantablePermission = (typeof GRANTABLE_PERMISSIONS)[number];
 
 export function isGrantablePermission(value: unknown): value is GrantablePermission {

@@ -1,13 +1,18 @@
 /**
- * Joinio Module 1 domain types.
+ * Joinio Module 1 & Module 2 domain types.
  *
- * These mirror the logical entities in the Module 1 brief (§5.2) and are shaped
- * so they can map 1:1 onto Supabase tables later:
- *   users/profiles  -> auth.users + public.profiles
- *   hosts           -> public.hosts (host account + public profile)
- *   memberships     -> public.host_memberships (user <-> host, role, status)
- *   invitations     -> public.host_invitations
- *   audit           -> public.host_audit_log
+ * Mirror the normalized PostgreSQL tables (migrations 0001..0005):
+ *   users/profiles           -> auth.users + public.profiles
+ *   hosts                    -> public.hosts
+ *   memberships              -> public.host_memberships
+ *   invitations              -> public.host_invitations
+ *   audit                    -> public.host_audit_logs
+ *   categories               -> public.categories
+ *   events                   -> public.events
+ *   eventTicketTypes         -> public.event_ticket_types
+ *   classSeries              -> public.class_series
+ *   classRecurrenceSlots     -> public.class_recurrence_slots
+ *   classSessions            -> public.class_sessions
  */
 
 import type { HostAction, PermissionOverrides } from './permissions';
@@ -33,6 +38,16 @@ export type InvitationStatus = 'pending' | 'accepted' | 'declined' | 'revoked' |
 
 export const HOST_COLORS = ['ember', 'lagoon', 'moss', 'plum', 'cobalt', 'saffron'] as const;
 export type HostColor = (typeof HOST_COLORS)[number];
+
+export type CategoryScope = 'event' | 'class' | 'both';
+export type EventStatus = 'draft' | 'published' | 'cancelled' | 'completed';
+export type ClassSeriesStatus = 'active' | 'paused' | 'archived';
+export type ClassSessionStatus = 'scheduled' | 'cancelled' | 'completed';
+export const RECURRENCE_FREQUENCIES = ['weekly', 'biweekly', 'monthly'] as const;
+export type RecurrenceFrequency = (typeof RECURRENCE_FREQUENCIES)[number];
+
+export const ACTIVITY_KINDS = ['class', 'event'] as const;
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
 // ─── Stored records ──────────────────────────────────────────────────────────
 
@@ -62,6 +77,7 @@ export interface Host {
   description: string;
   city: string;
   suburb: string;
+  timezone: string;
   website: string;
   instagram: string;
   publicEmail: string;
@@ -102,6 +118,135 @@ export interface Invitation {
   respondedBy: ID | null;
 }
 
+export interface Category {
+  id: ID;
+  slug: string;
+  name: string;
+  kindScope: CategoryScope;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+export interface EventRecord {
+  id: ID;
+  hostId: ID;
+  categoryId: ID;
+  title: string;
+  description: string;
+  coverUrl: string | null;
+  startsAt: ISODate;
+  endsAt: ISODate;
+  timezone: string;
+  city: string;
+  suburb: string;
+  venueName: string;
+  streetAddress: string;
+  organizerName: string;
+  overallCapacity: number | null;
+  totalAllocated: number;
+  status: EventStatus;
+  cancellationReason: string | null;
+  cancelledAt: ISODate | null;
+  createdBy: ID;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface EventTicketType {
+  id: ID;
+  eventId: ID;
+  name: string;
+  description: string;
+  sortOrder: number;
+  /** Integer minor units (cents). 0 = free ticket. */
+  priceCents: number;
+  currency: string | null;
+  /** Module 4 compatibility fields; always null in Module 2. */
+  earlyBirdPriceCents: number | null;
+  earlyBirdStartsAt: ISODate | null;
+  earlyBirdEndsAt: ISODate | null;
+  earlyBirdMaxQuantity: number | null;
+  capacity: number | null;
+  quantityAllocated: number;
+  minPerOrder: number;
+  maxPerOrder: number | null;
+  salesStartAt: ISODate | null;
+  salesEndAt: ISODate | null;
+  isActive: boolean;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface ClassSeries {
+  id: ID;
+  hostId: ID;
+  categoryId: ID;
+  title: string;
+  description: string;
+  coverUrl: string | null;
+  timezone: string;
+  defaultDurationMinutes: number;
+  defaultCapacity: number | null;
+  defaultLocation: string;
+  defaultLeader: string;
+  city: string;
+  suburb: string;
+  isRecurring: boolean;
+  recurrenceFrequency: RecurrenceFrequency | null;
+  recurrenceInterval: number | null;
+  /** Local YYYY-MM-DD bounds in `timezone`. */
+  seriesStartsOn: string | null;
+  seriesEndsOn: string | null;
+  /** Integer minor units (cents). 0 = free drop-in. */
+  dropInPriceCents: number;
+  currency: string | null;
+  /** Module 3/4 compatibility flag; always false in Module 2. */
+  acceptsClassPass: boolean;
+  creditsRequired: number | null;
+  cancellationPolicySummary: string;
+  status: ClassSeriesStatus;
+  createdBy: ID;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface ClassRecurrenceSlot {
+  id: ID;
+  classSeriesId: ID;
+  /** 0 = Sunday .. 6 = Saturday, matching SQL extract(dow) and JS Date.getDay(). */
+  dayOfWeek: number;
+  /** 24h local time in HH:MM within parent classSeries.timezone. */
+  localStartTime: string;
+  durationMinutesOverride: number | null;
+  locationOverride: string | null;
+  leaderOverride: string | null;
+  isActive: boolean;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface ClassSession {
+  id: ID;
+  classSeriesId: ID;
+  hostId: ID;
+  recurrenceSlotId: ID | null;
+  startsAt: ISODate;
+  durationMinutes: number;
+  endsAt: ISODate;
+  capacityOverride: number | null;
+  effectiveCapacity: number | null;
+  spotsAllocated: number;
+  locationOverride: string | null;
+  leaderOverride: string | null;
+  dropInPriceOverrideCents: number | null;
+  status: ClassSessionStatus;
+  cancellationReason: string | null;
+  cancelledAt: ISODate | null;
+  createdBy: ID;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
 export type AuditAction =
   | 'host.created'
   | 'invitation.sent'
@@ -116,42 +261,37 @@ export type AuditAction =
   | 'member.permissions_changed'
   /** subject is the new holder, detail the previous one. */
   | 'payments.holder_changed'
+  | 'event.created'
+  | 'event.updated'
+  | 'event.published'
+  | 'event.unpublished'
+  | 'event.cancelled'
+  | 'ticket_type.upserted'
+  | 'ticket_type.deleted'
+  | 'class_series.created'
+  | 'class_series.updated'
+  | 'class_series.status_changed'
+  | 'class_slots.updated'
+  | 'class_slot.upserted'
+  | 'class_slot.deactivated'
+  | 'class_sessions.generated'
+  | 'class_session.created'
+  | 'class_session.updated'
+  | 'class_session.cancelled'
   | 'activity.scheduled'
   | 'activity.cancelled';
-
-export const ACTIVITY_KINDS = ['class', 'event'] as const;
-export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
-
-/** One scheduled occurrence of a class or event. */
-export interface Activity {
-  id: ID;
-  hostId: ID;
-  kind: ActivityKind;
-  title: string;
-  startsAt: ISODate;
-  durationMinutes: number;
-  /** null means no limit. */
-  capacity: number | null;
-  /** DEMO ONLY: booking isn't built yet, so this number is seeded. */
-  spotsTaken: number;
-  location: string;
-  /** Instructor or leader, free text. */
-  leader: string;
-  status: 'scheduled' | 'cancelled';
-  createdBy: ID;
-  createdAt: ISODate;
-}
 
 export interface AuditEntry {
   id: ID;
   hostId: ID;
   actorId: ID;
   action: AuditAction;
-  /** Who/what the action concerned, e.g. an email address or member name. */
+  /** Who/what the action concerned, e.g. an email address, member name, event or class title. */
   subject: string;
   /** Extra structured detail, e.g. a role key. */
   detail: string | null;
   createdAt: ISODate;
+  entityId?: ID;
 }
 
 export interface OutboxEmail {
@@ -181,7 +321,12 @@ export interface Database {
   audit: AuditEntry[];
   outbox: OutboxEmail[];
   resetTokens: ResetToken[];
-  activities: Activity[];
+  categories: Category[];
+  events: EventRecord[];
+  eventTicketTypes: EventTicketType[];
+  classSeries: ClassSeries[];
+  classRecurrenceSlots: ClassRecurrenceSlot[];
+  classSessions: ClassSession[];
 }
 
 // ─── View models returned to the UI ──────────────────────────────────────────
@@ -204,6 +349,7 @@ export interface HostSummary {
   activityFocus: ActivityFocus;
   city: string;
   suburb: string;
+  timezone: string;
 }
 
 export interface MyHost {
@@ -298,6 +444,82 @@ export interface AuditView {
   subject: string;
   detail: string | null;
   createdAt: ISODate;
+  entityId?: ID;
 }
 
-export type ActivityView = Omit<Activity, 'hostId' | 'createdBy'>;
+export interface EventView extends Omit<EventRecord, 'hostId' | 'createdBy'> {
+  category: Category;
+  ticketTypes: EventTicketType[];
+}
+
+export interface ClassSeriesView extends Omit<ClassSeries, 'hostId' | 'createdBy'> {
+  category: Category;
+  slots: ClassRecurrenceSlot[];
+  sessions: ClassSession[];
+}
+
+export interface ScheduleItemView {
+  id: ID;
+  sourceKind: 'event' | 'class_session';
+  sourceId: ID;
+  parentSeriesId: ID | null;
+  title: string;
+  categoryName: string;
+  startsAt: ISODate;
+  endsAt: ISODate;
+  durationMinutes: number;
+  timezone: string;
+  location: string;
+  city: string;
+  suburb: string;
+  leader: string;
+  coverUrl: string | null;
+  capacity: number | null;
+  spotsAllocated: number;
+  status: 'draft' | 'published' | 'scheduled' | 'cancelled' | 'completed';
+  cancellationReason: string | null;
+  priceSummary: string;
+  isRecurringInstance: boolean;
+}
+
+export interface PublicScheduleItemView {
+  id: ID;
+  sourceKind: 'event' | 'class_session';
+  sourceId: ID;
+  parentSeriesId: ID | null;
+  title: string;
+  categoryName: string;
+  startsAt: ISODate;
+  endsAt: ISODate;
+  durationMinutes: number;
+  timezone: string;
+  location: string;
+  city: string;
+  suburb: string;
+  leader: string;
+  coverUrl: string | null;
+  capacity: number | null;
+  priceSummary: string;
+  status: 'published' | 'scheduled';
+}
+
+export interface GenerateSessionsResult {
+  created: ClassSession[];
+  skippedCount: number;
+}
+
+/** Legacy compatibility view for Module 1 schedule tests; derived from canonical events & class_sessions. */
+export interface ActivityView {
+  id: ID;
+  kind: ActivityKind;
+  title: string;
+  startsAt: ISODate;
+  durationMinutes: number;
+  capacity: number | null;
+  spotsTaken: number;
+  location: string;
+  leader: string;
+  imageUrl: string | null;
+  status: 'scheduled' | 'cancelled';
+  createdAt: ISODate;
+}

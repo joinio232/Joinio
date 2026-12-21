@@ -1,6 +1,22 @@
-import type { Activity, AuditEntry, Database, Host, Invitation, Membership, OutboxEmail, Profile, UserRecord } from './types';
+import { addDaysDateStr, localDateTimeToUtcIso, todayDateStrInZone, weekdayOfDateStr } from '../timezone';
+import type {
+  AuditEntry,
+  Category,
+  ClassRecurrenceSlot,
+  ClassSeries,
+  ClassSession,
+  Database,
+  EventRecord,
+  EventTicketType,
+  Host,
+  Invitation,
+  Membership,
+  OutboxEmail,
+  Profile,
+  UserRecord,
+} from './types';
 
-export const DB_VERSION = 4;
+export const DB_VERSION = 7;
 export const DEMO_PASSWORD = 'joinio-demo';
 
 /**
@@ -31,6 +47,20 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
 ];
 
 export const SEED_HOST_HANDLES = ['northside-pilates', 'brunswick-run-club', 'clay-and-co'] as const;
+
+export const DEFAULT_CATEGORIES: Category[] = [
+  { id: 'cat_pilates', slug: 'pilates-reformer', name: 'Pilates & Reformer', kindScope: 'class', sortOrder: 10, isActive: true },
+  { id: 'cat_yoga', slug: 'yoga-breathwork', name: 'Yoga & Breathwork', kindScope: 'class', sortOrder: 20, isActive: true },
+  { id: 'cat_running', slug: 'running-trail', name: 'Running & Trail', kindScope: 'both', sortOrder: 30, isActive: true },
+  { id: 'cat_strength', slug: 'strength-conditioning', name: 'Strength & Conditioning', kindScope: 'class', sortOrder: 40, isActive: true },
+  { id: 'cat_ceramics', slug: 'ceramics-craft', name: 'Ceramics & Craft', kindScope: 'both', sortOrder: 50, isActive: true },
+  { id: 'cat_workshops', slug: 'workshops-talks', name: 'Workshops & Talks', kindScope: 'event', sortOrder: 60, isActive: true },
+  { id: 'cat_art', slug: 'art-design', name: 'Art & Design', kindScope: 'both', sortOrder: 70, isActive: true },
+  { id: 'cat_community', slug: 'community-gatherings', name: 'Community Gatherings', kindScope: 'event', sortOrder: 80, isActive: true },
+  { id: 'cat_outdoors', slug: 'outdoors-nature', name: 'Outdoors & Nature', kindScope: 'both', sortOrder: 90, isActive: true },
+  { id: 'cat_music', slug: 'music-performance', name: 'Music & Performance', kindScope: 'event', sortOrder: 100, isActive: true },
+  { id: 'cat_general', slug: 'general', name: 'General', kindScope: 'both', sortOrder: 999, isActive: true },
+];
 
 const DAY = 86_400_000;
 
@@ -65,6 +95,7 @@ export function createSeed(now: Date): Database {
         'Small-group reformer and mat Pilates in Northcote. Classes are capped at eight, so instructors can actually watch your form. Beginners are welcome, and every first class starts with a short set-up walkthrough.',
       city: 'Melbourne',
       suburb: 'Northcote',
+      timezone: 'Australia/Melbourne',
       website: 'https://northsidepilates.example',
       instagram: 'northsidepilates',
       publicEmail: 'hello@northsidepilates.example',
@@ -85,6 +116,7 @@ export function createSeed(now: Date): Database {
         'Social runs every Wednesday evening and Saturday morning from the top of Sydney Road. Two pace groups, nobody gets left behind, and coffee afterwards.',
       city: 'Melbourne',
       suburb: 'Brunswick',
+      timezone: 'Australia/Melbourne',
       website: '',
       instagram: 'brunswickrunclub',
       publicEmail: '',
@@ -105,6 +137,7 @@ export function createSeed(now: Date): Database {
         'A shared ceramics studio in Fitzroy running six-week wheel-throwing courses, one-off date-night workshops and open studio sessions.',
       city: 'Melbourne',
       suburb: 'Fitzroy',
+      timezone: 'Australia/Melbourne',
       website: 'https://clayandco.example',
       instagram: 'clayandco.fitzroy',
       publicEmail: '',
@@ -209,73 +242,398 @@ export function createSeed(now: Date): Database {
     },
   ];
 
-  return { version: DB_VERSION, users, profiles, hosts, memberships, invitations, audit, outbox, resetTokens: [], activities: seedActivities(now) };
+  const { events, eventTicketTypes, classSeries, classRecurrenceSlots, classSessions } = seedModule2Activities(now, ago);
+
+  return {
+    version: DB_VERSION,
+    users,
+    profiles,
+    hosts,
+    memberships,
+    invitations,
+    audit,
+    outbox,
+    resetTokens: [],
+    categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+    events,
+    eventTicketTypes,
+    classSeries,
+    classRecurrenceSlots,
+    classSessions,
+  };
 }
 
-// ─── Demo timetable ──────────────────────────────────────────────────────────
+function seedModule2Activities(now: Date, ago: (days: number, hours?: number) => string) {
+  const tz = 'Australia/Melbourne';
+  const todayMelb = todayDateStrInZone(tz, now);
+  const createdAt = ago(14);
 
-type Template = {
-  hostId: string;
-  owner: string;
-  kind: Activity['kind'];
-  title: string;
-  /** 0 = Sunday … 6 = Saturday */
-  days: number[];
-  time: [hour: number, minute: number];
-  durationMinutes: number;
-  capacity: number | null;
-  location: string;
-  leader: string;
-};
+  const eventAt = (daysFromToday: number, startTime: string, endTime: string) => {
+    const d = addDaysDateStr(todayMelb, daysFromToday);
+    return {
+      startsAt: localDateTimeToUtcIso(d, startTime, tz),
+      endsAt: localDateTimeToUtcIso(d, endTime, tz),
+    };
+  };
 
-const TEMPLATES: Template[] = [
-  { hostId: 'hst_northside', owner: 'usr_maya', kind: 'class', title: 'Reformer Foundations', days: [1, 3, 5], time: [6, 30], durationMinutes: 50, capacity: 8, location: 'Reformer room', leader: 'Maya Okafor' },
-  { hostId: 'hst_northside', owner: 'usr_maya', kind: 'class', title: 'Mat Pilates', days: [2, 4], time: [18, 0], durationMinutes: 45, capacity: 12, location: 'Mat studio', leader: 'Jordan Lee' },
-  { hostId: 'hst_northside', owner: 'usr_maya', kind: 'class', title: 'Reformer Flow', days: [1, 3], time: [18, 30], durationMinutes: 50, capacity: 8, location: 'Reformer room', leader: 'Jordan Lee' },
-  { hostId: 'hst_northside', owner: 'usr_maya', kind: 'class', title: 'Saturday Stretch & Strength', days: [6], time: [9, 0], durationMinutes: 60, capacity: 12, location: 'Mat studio', leader: 'Maya Okafor' },
-  { hostId: 'hst_brunswick', owner: 'usr_tom', kind: 'event', title: 'Tuesday Tempo', days: [2], time: [18, 15], durationMinutes: 60, capacity: null, location: 'Gilpin Park, Brunswick', leader: 'Tom Reilly' },
-  { hostId: 'hst_brunswick', owner: 'usr_tom', kind: 'event', title: 'Thursday Social 5K', days: [4], time: [18, 30], durationMinutes: 45, capacity: null, location: 'Brunswick Baths', leader: 'Maya Okafor' },
-  { hostId: 'hst_brunswick', owner: 'usr_tom', kind: 'event', title: 'Saturday Long Run', days: [6], time: [7, 0], durationMinutes: 90, capacity: null, location: 'Merri Creek Trail, meet at CERES', leader: 'Tom Reilly' },
-  { hostId: 'hst_clay', owner: 'usr_ines', kind: 'class', title: 'Wheel Throwing: Six-Week Course', days: [3], time: [18, 30], durationMinutes: 150, capacity: 8, location: 'Wheel room', leader: 'Inês Costa' },
-  { hostId: 'hst_clay', owner: 'usr_ines', kind: 'class', title: 'Hand-Building Basics', days: [2], time: [18, 30], durationMinutes: 120, capacity: 10, location: 'Main studio', leader: 'Inês Costa' },
-  { hostId: 'hst_clay', owner: 'usr_ines', kind: 'event', title: 'Date-Night Wheel Workshop', days: [5], time: [19, 0], durationMinutes: 120, capacity: 10, location: 'Wheel room', leader: 'Inês Costa' },
-  { hostId: 'hst_clay', owner: 'usr_ines', kind: 'class', title: 'Open Studio', days: [0], time: [10, 0], durationMinutes: 180, capacity: 12, location: 'Main studio', leader: 'Inês Costa' },
-];
+  const ev1Times = eventAt(3, '18:30', '19:30');
+  const ev2Times = eventAt(6, '07:30', '09:30');
+  const ev3Times = eventAt(14, '19:00', '20:30');
+  const ev4Times = eventAt(5, '19:00', '21:00');
+  const ev5Times = eventAt(10, '18:00', '20:00');
+  const ev6Times = eventAt(-4, '18:00', '19:30');
 
-/** Three weeks of sessions from the start of `now`'s day, in local time. */
-function seedActivities(now: Date): Activity[] {
-  const activities: Activity[] = [];
-  const createdAt = new Date(now.getTime() - 14 * DAY).toISOString();
-  let cancelledOne = false;
-  for (let d = 0; d < 21; d++) {
-    const day = new Date(now);
-    day.setHours(0, 0, 0, 0);
-    day.setDate(day.getDate() + d);
-    TEMPLATES.forEach((t, ti) => {
-      if (!t.days.includes(day.getDay())) return;
-      const start = new Date(day);
-      start.setHours(t.time[0], t.time[1], 0, 0);
-      // Deterministic, varied demo numbers: some sessions full, some nearly.
-      const spotsTaken =
-        t.capacity === null ? 9 + ((ti * 7 + d * 5) % 23) : (ti + d) % 6 === 0 ? t.capacity : (ti * 5 + d * 3 + 2) % t.capacity;
-      const cancel = !cancelledOne && t.title === 'Thursday Social 5K' && start > now;
-      if (cancel) cancelledOne = true;
-      activities.push({
-        id: `act_${ti}_${d}`,
-        hostId: t.hostId,
-        kind: t.kind,
-        title: t.title,
-        startsAt: start.toISOString(),
-        durationMinutes: t.durationMinutes,
-        capacity: t.capacity,
-        spotsTaken,
-        location: t.location,
-        leader: t.leader,
-        status: cancel ? 'cancelled' : 'scheduled',
-        createdBy: t.owner,
+  const events: EventRecord[] = [
+    {
+      id: 'evt_brc_social',
+      hostId: 'hst_brunswick',
+      categoryId: 'cat_running',
+      title: 'Thursday Social 5K & Coffee',
+      description: 'Easy-paced community 5K loop along Upfield bike path with two pace leaders and post-run espresso.',
+      coverUrl: '/images/hosts/brunswick.jpg',
+      ...ev1Times,
+      timezone: tz,
+      city: 'Melbourne',
+      suburb: 'Brunswick',
+      venueName: 'Brunswick Baths Forecourt',
+      streetAddress: '14 Dawson St',
+      organizerName: 'Tom Reilly',
+      overallCapacity: null,
+      totalAllocated: 0,
+      status: 'published',
+      cancellationReason: null,
+      cancelledAt: null,
+      createdBy: 'usr_tom',
+      createdAt,
+      updatedAt: createdAt,
+    },
+    {
+      id: 'evt_brc_trail',
+      hostId: 'hst_brunswick',
+      categoryId: 'cat_outdoors',
+      title: 'Merri Creek 10K Community Trail Day',
+      description: 'Marked 10K community run departing CERES with checkpoint hydration and recovery stretches.',
+      coverUrl: '/images/hosts/brunswick.jpg',
+      ...ev2Times,
+      timezone: tz,
+      city: 'Melbourne',
+      suburb: 'Brunswick East',
+      venueName: 'CERES Environment Park',
+      streetAddress: 'Stewart St & Roberts St',
+      organizerName: 'Tom Reilly',
+      overallCapacity: 100,
+      totalAllocated: 0,
+      status: 'published',
+      cancellationReason: null,
+      cancelledAt: null,
+      createdBy: 'usr_tom',
+      createdAt,
+      updatedAt: createdAt,
+    },
+    {
+      id: 'evt_brc_draft',
+      hostId: 'hst_brunswick',
+      categoryId: 'cat_community',
+      title: 'Winter Footwear Clinic (Draft)',
+      description: 'Draft planning session for seasonal trail shoe testing night.',
+      coverUrl: null,
+      ...ev3Times,
+      timezone: tz,
+      city: 'Melbourne',
+      suburb: 'Brunswick',
+      venueName: '',
+      streetAddress: '',
+      organizerName: 'Tom Reilly',
+      overallCapacity: 40,
+      totalAllocated: 0,
+      status: 'draft',
+      cancellationReason: null,
+      cancelledAt: null,
+      createdBy: 'usr_tom',
+      createdAt: ago(2),
+      updatedAt: ago(2),
+    },
+    {
+      id: 'evt_brc_past_cancelled',
+      hostId: 'hst_brunswick',
+      categoryId: 'cat_running',
+      title: 'Merri Creek Dusk Warm-Up',
+      description: 'Evening track drill session.',
+      coverUrl: '/images/hosts/brunswick.jpg',
+      ...ev6Times,
+      timezone: tz,
+      city: 'Melbourne',
+      suburb: 'Brunswick',
+      venueName: 'Gilpin Park Track',
+      streetAddress: 'Pearson St',
+      organizerName: 'Tom Reilly',
+      overallCapacity: 50,
+      totalAllocated: 0,
+      status: 'cancelled',
+      cancellationReason: 'Track lighting maintenance',
+      cancelledAt: ago(5),
+      createdBy: 'usr_tom',
+      createdAt,
+      updatedAt: ago(5),
+    },
+    {
+      id: 'evt_clay_datenight',
+      hostId: 'hst_clay',
+      categoryId: 'cat_ceramics',
+      title: 'Friday Night Wheel & Clay Workshop',
+      description: 'Relaxed beginner wheel-throwing evening. All stoneware clay, glazing and kiln firing included.',
+      coverUrl: '/images/hosts/clay.jpg',
+      ...ev4Times,
+      timezone: tz,
+      city: 'Melbourne',
+      suburb: 'Fitzroy',
+      venueName: 'Clay & Co. Wheel Room',
+      streetAddress: '88 Gertrude St',
+      organizerName: 'Inês Costa',
+      overallCapacity: 12,
+      totalAllocated: 0,
+      status: 'published',
+      cancellationReason: null,
+      cancelledAt: null,
+      createdBy: 'usr_ines',
+      createdAt,
+      updatedAt: createdAt,
+    },
+    {
+      id: 'evt_clay_draft',
+      hostId: 'hst_clay',
+      categoryId: 'cat_art',
+      title: 'Autumn Members Exhibition Preview',
+      description: 'Draft outline for student ceramics showcase.',
+      coverUrl: '/images/hosts/clay.jpg',
+      ...ev5Times,
+      timezone: tz,
+      city: 'Melbourne',
+      suburb: 'Fitzroy',
+      venueName: 'Main Gallery Room',
+      streetAddress: '88 Gertrude St',
+      organizerName: 'Inês Costa',
+      overallCapacity: 60,
+      totalAllocated: 0,
+      status: 'draft',
+      cancellationReason: null,
+      cancelledAt: null,
+      createdBy: 'usr_ines',
+      createdAt: ago(1),
+      updatedAt: ago(1),
+    },
+  ];
+
+  const ticket = (
+    id: string,
+    eventId: string,
+    name: string,
+    description: string,
+    sortOrder: number,
+    priceCents: number,
+    capacity: number | null,
+  ): EventTicketType => ({
+    id,
+    eventId,
+    name,
+    description,
+    sortOrder,
+    priceCents,
+    currency: 'AUD',
+    earlyBirdPriceCents: null,
+    earlyBirdStartsAt: null,
+    earlyBirdEndsAt: null,
+    earlyBirdMaxQuantity: null,
+    capacity,
+    quantityAllocated: 0,
+    minPerOrder: 1,
+    maxPerOrder: 4,
+    salesStartAt: null,
+    salesEndAt: null,
+    isActive: true,
+    createdAt,
+    updatedAt: createdAt,
+  });
+
+  const eventTicketTypes: EventTicketType[] = [
+    ticket('tkt_brc_free', 'evt_brc_social', 'Community Entry', 'Free registration for headcount', 0, 0, null),
+    ticket('tkt_brc_trail_std', 'evt_brc_trail', 'General Runner', 'Standard 10K community bib', 0, 1500, 80),
+    ticket('tkt_brc_trail_u18', 'evt_brc_trail', 'Junior / Concession', 'Complimentary community spot', 1, 0, 20),
+    ticket('tkt_brc_cancel', 'evt_brc_past_cancelled', 'General', 'Standard entry', 0, 0, 50),
+    ticket('tkt_clay_wheel', 'evt_clay_datenight', 'Wheel Station Pass', 'Includes clay & firing of two pieces', 0, 6500, 12),
+  ];
+
+  const classSeries: ClassSeries[] = [
+    {
+      id: 'cls_n_reformer',
+      hostId: 'hst_northside',
+      categoryId: 'cat_pilates',
+      title: 'Reformer Foundations',
+      description: 'Focused beginner-friendly reformer movement with cueing for posture, breath and controlled load.',
+      coverUrl: '/images/hosts/northside.jpg',
+      timezone: tz,
+      defaultDurationMinutes: 50,
+      defaultCapacity: 8,
+      defaultLocation: 'Reformer room',
+      defaultLeader: 'Maya Okafor',
+      city: 'Melbourne',
+      suburb: 'Northcote',
+      isRecurring: true,
+      recurrenceFrequency: 'weekly',
+      recurrenceInterval: 1,
+      seriesStartsOn: addDaysDateStr(todayMelb, -7),
+      seriesEndsOn: null,
+      dropInPriceCents: 3200,
+      currency: 'AUD',
+      acceptsClassPass: false,
+      creditsRequired: null,
+      cancellationPolicySummary: '',
+      status: 'active',
+      createdBy: 'usr_maya',
+      createdAt,
+      updatedAt: createdAt,
+    },
+    {
+      id: 'cls_n_mat',
+      hostId: 'hst_northside',
+      categoryId: 'cat_pilates',
+      title: 'Mat Pilates',
+      description: 'Classical floor-work class building deep core stability and hip mobility.',
+      coverUrl: '/images/hosts/northside.jpg',
+      timezone: tz,
+      defaultDurationMinutes: 45,
+      defaultCapacity: 12,
+      defaultLocation: 'Mat studio',
+      defaultLeader: 'Jordan Lee',
+      city: 'Melbourne',
+      suburb: 'Northcote',
+      isRecurring: true,
+      recurrenceFrequency: 'weekly',
+      recurrenceInterval: 1,
+      seriesStartsOn: addDaysDateStr(todayMelb, -7),
+      seriesEndsOn: null,
+      dropInPriceCents: 2400,
+      currency: 'AUD',
+      acceptsClassPass: false,
+      creditsRequired: null,
+      cancellationPolicySummary: '',
+      status: 'active',
+      createdBy: 'usr_maya',
+      createdAt,
+      updatedAt: createdAt,
+    },
+    {
+      id: 'cls_n_paused',
+      hostId: 'hst_northside',
+      categoryId: 'cat_yoga',
+      title: 'Sunday Breathwork & Mobility',
+      description: 'Paused seasonal restorative mobility offering.',
+      coverUrl: '/images/hosts/northside.jpg',
+      timezone: tz,
+      defaultDurationMinutes: 60,
+      defaultCapacity: 10,
+      defaultLocation: 'Mat studio',
+      defaultLeader: 'Maya Okafor',
+      city: 'Melbourne',
+      suburb: 'Northcote',
+      isRecurring: true,
+      recurrenceFrequency: 'weekly',
+      recurrenceInterval: 1,
+      seriesStartsOn: addDaysDateStr(todayMelb, -14),
+      seriesEndsOn: null,
+      dropInPriceCents: 2200,
+      currency: 'AUD',
+      acceptsClassPass: false,
+      creditsRequired: null,
+      cancellationPolicySummary: '',
+      status: 'paused',
+      createdBy: 'usr_maya',
+      createdAt,
+      updatedAt: ago(3),
+    },
+    {
+      id: 'cls_c_wheel',
+      hostId: 'hst_clay',
+      categoryId: 'cat_ceramics',
+      title: 'Wheel Throwing: Weekly Studio',
+      description: 'Ongoing weekly wheel practice for centering, pulling cylinders and trimming.',
+      coverUrl: '/images/hosts/clay.jpg',
+      timezone: tz,
+      defaultDurationMinutes: 150,
+      defaultCapacity: 8,
+      defaultLocation: 'Wheel room',
+      defaultLeader: 'Inês Costa',
+      city: 'Melbourne',
+      suburb: 'Fitzroy',
+      isRecurring: true,
+      recurrenceFrequency: 'weekly',
+      recurrenceInterval: 1,
+      seriesStartsOn: addDaysDateStr(todayMelb, -7),
+      seriesEndsOn: null,
+      dropInPriceCents: 5500,
+      currency: 'AUD',
+      acceptsClassPass: false,
+      creditsRequired: null,
+      cancellationPolicySummary: '',
+      status: 'active',
+      createdBy: 'usr_ines',
+      createdAt,
+      updatedAt: createdAt,
+    },
+  ];
+
+  const classRecurrenceSlots: ClassRecurrenceSlot[] = [
+    { id: 'slt_n_ref_1', classSeriesId: 'cls_n_reformer', dayOfWeek: 1, localStartTime: '06:30', durationMinutesOverride: null, locationOverride: null, leaderOverride: null, isActive: true, createdAt, updatedAt: createdAt },
+    { id: 'slt_n_ref_3', classSeriesId: 'cls_n_reformer', dayOfWeek: 3, localStartTime: '06:30', durationMinutesOverride: null, locationOverride: null, leaderOverride: null, isActive: true, createdAt, updatedAt: createdAt },
+    { id: 'slt_n_ref_5', classSeriesId: 'cls_n_reformer', dayOfWeek: 5, localStartTime: '06:30', durationMinutesOverride: null, locationOverride: null, leaderOverride: null, isActive: true, createdAt, updatedAt: createdAt },
+    { id: 'slt_n_mat_2', classSeriesId: 'cls_n_mat', dayOfWeek: 2, localStartTime: '18:00', durationMinutesOverride: null, locationOverride: null, leaderOverride: null, isActive: true, createdAt, updatedAt: createdAt },
+    { id: 'slt_n_mat_4', classSeriesId: 'cls_n_mat', dayOfWeek: 4, localStartTime: '18:00', durationMinutesOverride: null, locationOverride: null, leaderOverride: null, isActive: true, createdAt, updatedAt: createdAt },
+    { id: 'slt_n_mat_6', classSeriesId: 'cls_n_mat', dayOfWeek: 6, localStartTime: '09:00', durationMinutesOverride: 60, locationOverride: null, leaderOverride: 'Maya Okafor', isActive: true, createdAt, updatedAt: createdAt },
+    { id: 'slt_n_pas_0', classSeriesId: 'cls_n_paused', dayOfWeek: 0, localStartTime: '10:00', durationMinutesOverride: null, locationOverride: null, leaderOverride: null, isActive: true, createdAt, updatedAt: createdAt },
+    { id: 'slt_c_whl_3', classSeriesId: 'cls_c_wheel', dayOfWeek: 3, localStartTime: '18:30', durationMinutesOverride: null, locationOverride: null, leaderOverride: null, isActive: true, createdAt, updatedAt: createdAt },
+    { id: 'slt_c_whl_0', classSeriesId: 'cls_c_wheel', dayOfWeek: 0, localStartTime: '10:00', durationMinutesOverride: 180, locationOverride: 'Main studio', leaderOverride: null, isActive: true, createdAt, updatedAt: createdAt },
+  ];
+
+  // Generate 21 days (-2 to +18) for active series cleanly in Host's IANA timezone, with zero fake allocations.
+  const seriesMap = new Map(classSeries.map((s) => [s.id, s]));
+  const classSessions: ClassSession[] = [];
+  let cancelledOneFuture = false;
+
+  for (let offset = -2; offset < 19; offset++) {
+    const dStr = addDaysDateStr(todayMelb, offset);
+    const dow = weekdayOfDateStr(dStr);
+    for (const slot of classRecurrenceSlots) {
+      const series = seriesMap.get(slot.classSeriesId);
+      if (!series || series.status !== 'active' || !slot.isActive || slot.dayOfWeek !== dow) continue;
+      const startsAt = localDateTimeToUtcIso(dStr, slot.localStartTime, series.timezone);
+      const dur = slot.durationMinutesOverride ?? series.defaultDurationMinutes;
+      const endsAt = new Date(Date.parse(startsAt) + dur * 60_000).toISOString();
+      const shouldCancel = !cancelledOneFuture && series.id === 'cls_n_mat' && Date.parse(startsAt) > now.getTime();
+      if (shouldCancel) cancelledOneFuture = true;
+
+      classSessions.push({
+        id: `ses_${slot.id}_${dStr.replace(/-/g, '')}`,
+        classSeriesId: series.id,
+        hostId: series.hostId,
+        recurrenceSlotId: slot.id,
+        startsAt,
+        durationMinutes: dur,
+        endsAt,
+        capacityOverride: null,
+        effectiveCapacity: series.defaultCapacity,
+        spotsAllocated: 0,
+        locationOverride: slot.locationOverride,
+        leaderOverride: slot.leaderOverride,
+        dropInPriceOverrideCents: null,
+        status: shouldCancel ? 'cancelled' : 'scheduled',
+        cancellationReason: shouldCancel ? 'Coach away — studio maintenance' : null,
+        cancelledAt: shouldCancel ? ago(1) : null,
+        createdBy: series.createdBy,
         createdAt,
+        updatedAt: createdAt,
       });
-    });
+    }
   }
-  return activities;
+
+  return { events, eventTicketTypes, classSeries, classRecurrenceSlots, classSessions };
 }

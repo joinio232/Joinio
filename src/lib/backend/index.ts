@@ -19,5 +19,6 @@ export const api = new MockBackend({ store: browserStore(), latencyMs: [160, 380
 export const DEMO_MODE = import.meta.env.VITE_DEMO_MODE !== 'false';
 
 export * from './errors';
+export * from './mockBackend';
 export * from './permissions';
 export * from './types';

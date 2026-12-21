@@ -1,8 +1,6 @@
 /**
- * Work built ahead of its module, kept in the codebase but hidden until that module ships.
+ * Feature flags for incremental module rollouts.
  *
- * schedule: schedules belong to Module 2 (brief §7). Hidden by product decision E-1 (2026-12-09).
- * The backend, seed sessions and components stay for Module 2 to reuse, but while this is false no
- * screen shows a schedule, sample availability or "spots left", and the schedule queries don't run.
+ * schedule: enables public event & class browsing, host schedule management, and participant booking.
  */
-export const FEATURES = { schedule: false } as const;
+export const FEATURES = { schedule: true } as const;

@@ -1,5 +1,5 @@
 import type { HostAction } from './backend/permissions';
-import type { ActivityFocus, HostRole, HostType, InvitableRole } from './backend/types';
+import type { ActivityFocus, ClassSeriesStatus, ClassSessionStatus, EventStatus, HostRole, HostType, InvitableRole, RecurrenceFrequency } from './backend/types';
 
 export const ROLE_LABELS: Record<HostRole, string> = {
   owner: 'Owner',
@@ -70,6 +70,37 @@ export const PERMISSION_LABELS: Record<HostAction, { label: string; detail: stri
   'team.invite': { label: 'Invite people', detail: 'Send invitations and withdraw pending ones.' },
   'team.manage': { label: 'Manage team access', detail: 'Suspend, reactivate or remove members, and see the access history.' },
   'team.permissions': { label: 'Change roles and permissions', detail: 'Kept with the Owner.' },
-  'schedule.manage': { label: 'Manage the schedule', detail: 'Add and cancel sessions.' },
+  'events.manage': { label: 'Manage events', detail: 'Create drafts, edit details, publish and cancel events.' },
+  'tickets.manage': { label: 'Configure event tickets', detail: 'Create and edit ticket tiers, prices and tier capacity.' },
+  'classes.manage': { label: 'Manage classes & recurring series', detail: 'Create class offerings, define weekday schedules and pause or resume classes.' },
+  'schedule.manage': { label: 'Manage individual sessions', detail: 'Generate, edit and cancel scheduled class sessions.' },
   'payments.settings': { label: 'Manage Stripe payment settings', detail: 'Only one person per host can hold this.' },
 };
+
+export const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
+  draft: 'Draft',
+  published: 'Published',
+  cancelled: 'Cancelled',
+  completed: 'Completed',
+};
+
+export const CLASS_SERIES_STATUS_LABELS: Record<ClassSeriesStatus, string> = {
+  active: 'Active',
+  paused: 'Paused',
+  archived: 'Archived',
+};
+
+export const CLASS_SESSION_STATUS_LABELS: Record<ClassSessionStatus, string> = {
+  scheduled: 'Scheduled',
+  cancelled: 'Cancelled',
+  completed: 'Completed',
+};
+
+export const RECURRENCE_FREQUENCY_LABELS: Record<RecurrenceFrequency, string> = {
+  weekly: 'Weekly',
+  biweekly: 'Every 2 weeks',
+  monthly: 'Monthly',
+};
+
+export const WEEKDAY_SHORT_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+export const WEEKDAY_FULL_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
