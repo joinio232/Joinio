@@ -47,14 +47,14 @@ export function Dialog({ open, onClose, title, description, children, footer, va
       className={cx(
         'bg-surface p-0 text-ink shadow-pop',
         variant === 'modal'
-          ? 'm-auto w-[min(100%-2rem,32rem)] rounded-3xl open:animate-dialog-in'
-          : 'my-0 mr-0 ml-auto h-dvh max-h-none w-[min(100%,28rem)] rounded-none sm:rounded-l-3xl open:animate-sheet-in',
+          ? 'm-auto max-h-[calc(100dvh-2rem)] w-[min(100%-2rem,32rem)] overflow-hidden rounded-3xl open:animate-dialog-in'
+          : 'my-0 mr-0 ml-auto h-dvh max-h-none w-[min(100%,28rem)] overflow-hidden rounded-none sm:rounded-l-3xl open:animate-sheet-in',
         className,
       )}
     >
       {open && (
-        <div className={cx('flex flex-col', variant === 'sheet' && 'h-full')}>
-          <header className="flex items-start gap-4 px-6 pt-6 pb-4">
+        <div className={cx('flex flex-col bg-surface', variant === 'sheet' ? 'h-full' : 'max-h-[calc(100dvh-2rem)]')}>
+          <header className="flex shrink-0 items-start gap-4 px-6 pt-6 pb-4">
             <div className="min-w-0 flex-1">
               <h2 id={titleId} className="text-[22px]">
                 {title}
@@ -74,8 +74,8 @@ export function Dialog({ open, onClose, title, description, children, footer, va
               <X className="size-[18px]" />
             </button>
           </header>
-          <div className={cx('px-6', variant === 'sheet' ? 'flex-1 overflow-y-auto pb-6' : 'pb-6')}>{children}</div>
-          {footer && <footer className="flex flex-wrap justify-end gap-2 border-t border-line bg-paper/60 px-6 py-4">{footer}</footer>}
+          <div className="flex-1 overflow-y-auto px-6 pb-6">{children}</div>
+          {footer && <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line bg-paper/90 px-6 py-4">{footer}</footer>}
         </div>
       )}
     </dialog>

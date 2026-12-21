@@ -74,7 +74,7 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
             error && 'border-danger',
           )}
         >
-          <span className="shrink-0 text-[15px] text-ink-3 select-none">{prefix}</span>
+          <span className="shrink-0 pr-1.5 text-[15px] text-ink-3 select-none">{prefix}</span>
           <input ref={ref} id={id} className="h-full w-full min-w-0 bg-transparent pr-3.5 text-[15px] text-ink outline-none placeholder:text-ink-3/70" {...aria} {...input} />
           {after}
         </div>

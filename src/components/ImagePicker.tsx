@@ -11,6 +11,7 @@ export function ImagePicker({
   children,
   hint = 'Square images work best. PNG or JPG, up to 5 MB.',
   shape = 'square',
+  disabled = false,
 }: {
   label: string;
   value: string | null;
@@ -18,6 +19,7 @@ export function ImagePicker({
   children: ReactNode;
   hint?: string;
   shape?: 'square' | 'cover';
+  disabled?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const id = useId();
@@ -25,7 +27,7 @@ export function ImagePicker({
   const [busy, setBusy] = useState(false);
 
   const onFile = async (file: File | undefined) => {
-    if (!file) return;
+    if (!file || disabled) return;
     setBusy(true);
     setError(null);
     try {
@@ -51,16 +53,17 @@ export function ImagePicker({
             id={id}
             type="file"
             accept="image/png,image/jpeg,image/webp"
+            disabled={disabled}
             className="sr-only"
             aria-labelledby={`${id}-label`}
             onChange={(e) => onFile(e.target.files?.[0])}
           />
-          <Button variant="secondary" size="sm" loading={busy} onClick={() => inputRef.current?.click()}>
+          <Button variant="secondary" size="sm" loading={busy} disabled={disabled} onClick={() => inputRef.current?.click()}>
             {!busy && <ImageUp className="size-4" aria-hidden="true" />}
             {value ? 'Replace' : 'Upload image'}
           </Button>
           {value && (
-            <Button variant="ghost" size="sm" onClick={() => onChange(null)}>
+            <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onChange(null)}>
               <Trash2 className="size-4" aria-hidden="true" />
               Remove
             </Button>
