@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, ArrowUpRight, Plus } from 'lucide-react';
+import { ArrowRight, Plus } from 'lucide-react';
 import { Link } from 'react-router';
 import { useAuth } from '../../auth/AuthProvider';
 import { ErrorState } from '../../components/StateViews';
@@ -173,19 +173,6 @@ export default function Home() {
             <CreateHostTile prominent={hostsQuery.data.length === 0} />
           </div>
         )}
-      </section>
-
-      <section className="mt-12 flex flex-col gap-2 rounded-card bg-paper-2 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6" aria-labelledby="activity-heading">
-        <div>
-          <h2 id="activity-heading" className="font-sans text-base font-semibold tracking-normal">
-            Bookings and follows
-          </h2>
-          <p className="mt-0.5 text-sm text-ink-2">Classes you book and hosts you follow will show up here once booking opens on Joinio.</p>
-        </div>
-        <Link to="/account" className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-ink underline-offset-4 hover:underline">
-          Account settings
-          <ArrowUpRight className="size-4" aria-hidden="true" />
-        </Link>
       </section>
     </Page>
   );

@@ -18,6 +18,7 @@ export default function SignIn() {
   const [params] = useSearchParams();
   const next = safeNextPath(params.get('next'));
   const nextQuery = params.get('next') ? `?next=${encodeURIComponent(next)}` : '';
+  const bookingIntent = next.includes('book=');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -50,7 +51,9 @@ export default function SignIn() {
   return (
     <>
       <h1 className="text-4xl">Welcome back</h1>
-      <p className="mt-2 text-ink-2">Sign in to your personal account and the hosts you work with.</p>
+      <p className="mt-2 text-ink-2">
+        {bookingIntent ? 'Sign in to finish booking your spot.' : 'Sign in to your personal account and the hosts you work with.'}
+      </p>
 
       <form onSubmit={onSubmit} className="mt-8 flex flex-col gap-5" noValidate>
         <FormError message={error} />

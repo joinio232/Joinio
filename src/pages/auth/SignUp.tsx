@@ -17,6 +17,7 @@ export default function SignUp() {
   const next = safeNextPath(params.get('next'));
   const nextQuery = params.get('next') ? `?next=${encodeURIComponent(next)}` : '';
   const hostingIntent = next === '/hosts/new';
+  const bookingIntent = next.includes('book=');
 
   const [form, setForm] = useState({ fullName: '', email: '', password: '' });
   const [showPassword, setShowPassword] = useState(false);
@@ -51,7 +52,9 @@ export default function SignUp() {
       <p className="mt-2 text-ink-2">
         {hostingIntent
           ? 'Start with your personal account. You’ll set up your host page straight after.'
-          : 'One account for everything you join, and anything you host.'}
+          : bookingIntent
+            ? 'Create a free personal account to finish booking your spot.'
+            : 'One account for everything you join, and anything you host.'}
       </p>
 
       <form onSubmit={onSubmit} className="mt-8 flex flex-col gap-5" noValidate>

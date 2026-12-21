@@ -8,12 +8,11 @@ import { Logo } from '../ui/Logo';
 import { AppHeader, SkipLink } from './AppShell';
 
 /**
- * Header for public pages (landing, host pages, invitations, 404).
+ * Header for public pages (landing, explore, host pages, invitations, 404).
  * Signed in: the same header as the app, so the active context never disappears.
  * Signed out: a full-width bar at the top of the page that draws in to a floating pill once content
  * scrolls under it, so the page (and the photos on it) stays visible around the navigation.
  * The header's own height never changes, so nothing below it shifts while it morphs.
- * Only links to destinations that exist today; discovery links arrive with Module 3.
  */
 export function PublicHeader({ next }: { next?: string }) {
   const { user } = useAuth();
@@ -54,11 +53,11 @@ export function PublicHeader({ next }: { next?: string }) {
           <nav aria-label="Main" className="ml-auto flex items-center gap-1 sm:gap-2">
             <Link
               to={`/signup?next=${encodeURIComponent('/hosts/new')}`}
-              className="press rounded-full px-3 py-2 text-sm font-medium text-ink-2 hover:bg-ink/[0.06] hover:text-ink max-md:hidden"
+              className="press rounded-full px-3 py-2 text-sm font-medium text-ink-2 hover:bg-ink/[0.06] hover:text-ink max-sm:hidden"
             >
               Start hosting
             </Link>
-            <span className="mx-1 h-5 w-px bg-line max-md:hidden" aria-hidden="true" />
+            <span className="mx-1 h-5 w-px bg-line max-sm:hidden" aria-hidden="true" />
             <ButtonLink to={`/signin${nextParam}`} variant="ghost" size="sm">
               Sign in
             </ButtonLink>

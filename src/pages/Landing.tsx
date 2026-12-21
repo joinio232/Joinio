@@ -1,6 +1,7 @@
 import { useQueries } from '@tanstack/react-query';
 import { ArrowRight } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useAuth } from '../auth/AuthProvider';
 import { HostDeck } from '../components/landing/HostDeck';
 import { PublicHeader } from '../components/layout/PublicHeader';
 import { ButtonLink } from '../components/ui/Button';
@@ -24,11 +25,8 @@ function RotatingWord() {
     const id = window.setInterval(() => setIndex((i) => (i + 1) % WORDS.length), 2400);
     return () => window.clearInterval(id);
   }, [reducedMotion]);
-  // The slot eases to each word's width, so the rest of the line glides rather than jumps.
   const refs = useRef<Array<HTMLSpanElement | null>>([]);
   const [width, setWidth] = useState<number>();
-  // Re-measure whenever the word's own box changes: the display font arriving after first paint,
-  // or the clamp()ed font size changing with the window. (fonts.ready alone can resolve before the font is even requested.)
   useLayoutEffect(() => {
     const el = refs.current[index];
     if (!el) return;
@@ -41,7 +39,6 @@ function RotatingWord() {
   const prev = (index - 1 + WORDS.length) % WORDS.length;
   return (
     <span
-      // Extra room on the right: tight tracking lets the last glyph overhang its measured box.
       className="-mr-[0.12em] -mb-[0.1em] inline-grid justify-items-start overflow-hidden pr-[0.12em] pb-[0.1em] align-bottom text-ember transition-[width] duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
       style={{ width: width === undefined ? undefined : `calc(${width}px + 0.12em)` }}
       aria-hidden="true"
@@ -84,6 +81,9 @@ const POINTS = [
 ];
 
 export default function Landing() {
+  const { user } = useAuth();
+  const hostSetupPath = user ? '/hosts/new' : `/signup?next=${encodeURIComponent('/hosts/new')}`;
+  const signInPath = user ? '/home' : '/signin';
   const posters = useQueries({
     queries: SEED_HOST_HANDLES.map((handle) => ({
       queryKey: ['public-host', handle],
@@ -113,19 +113,17 @@ export default function Landing() {
               everyone else one account to join them.
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
-              <ButtonLink to="/signup" size="lg">
-                Create an account
-              </ButtonLink>
-              <ButtonLink to={`/signup?next=${encodeURIComponent('/hosts/new')}`} size="lg" variant="secondary">
-                Set up a host page
+              <ButtonLink to={hostSetupPath} size="lg">
+                Start hosting
                 <ArrowRight className="size-4" aria-hidden="true" />
+              </ButtonLink>
+              <ButtonLink to={signInPath} size="lg" variant="secondary">
+                {user ? 'Go to your account' : 'Sign in'}
               </ButtonLink>
             </div>
           </div>
 
           <div className="animate-[rise_0.7s_cubic-bezier(0.2,0.8,0.2,1)_0.15s_both]">
-            {/* A sample host can disappear (e.g. its Owner changes its address), so show whichever loaded
-                rather than waiting forever for all of them. */}
             {posters.some((q) => q.isPending) ? (
               <div className="mx-auto w-full max-w-[440px]" aria-hidden="true">
                 <Skeleton className="mx-auto aspect-[4/5] w-[80%] !rounded-[30px] sm:w-[86%]" />
@@ -185,13 +183,12 @@ export default function Landing() {
 
         <section className="mx-auto max-w-6xl px-4 pb-24 sm:px-6">
           <div className="reveal relative flex flex-col items-start gap-8 overflow-hidden rounded-[32px] bg-ember px-6 py-12 text-white sm:px-12 sm:py-16 md:flex-row md:items-end md:justify-between">
-            {/* The logo's two circles, oversized and faint, so the block carries the brand without another image. */}
             <svg viewBox="0 0 34 22" aria-hidden="true" className="pointer-events-none absolute -top-10 -right-16 h-64 w-auto opacity-[0.14] sm:h-80">
               <circle cx="11" cy="11" r="9.5" fill="var(--color-ink)" />
               <circle cx="23" cy="11" r="9.5" fill="white" />
             </svg>
             <h2 className="relative max-w-lg text-4xl sm:text-5xl">Run something? Give it a home.</h2>
-            <ButtonLink to={`/signup?next=${encodeURIComponent('/hosts/new')}`} size="lg" variant="primary" className="relative">
+            <ButtonLink to={hostSetupPath} size="lg" variant="primary" className="relative">
               Set up a host page
               <ArrowRight className="size-4" aria-hidden="true" />
             </ButtonLink>

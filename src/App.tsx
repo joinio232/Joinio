@@ -1,5 +1,5 @@
 import { useLayoutEffect, type ComponentType } from 'react';
-import { createRoutesFromElements, Navigate, Route, useLocation } from 'react-router';
+import { createRoutesFromElements, Route, useLocation } from 'react-router';
 import { RequireAuth } from './auth/AuthProvider';
 import { AppShell } from './components/layout/AppShell';
 import Landing from './pages/Landing';
@@ -7,7 +7,6 @@ import NotFound from './pages/NotFound';
 import AuthLayout from './pages/auth/AuthLayout';
 import SignIn from './pages/auth/SignIn';
 import SignUp from './pages/auth/SignUp';
-import { FEATURES } from './lib/features';
 
 /**
  * Loads a page's code the first time someone goes there, so the landing and sign-in pages don't carry the
@@ -52,12 +51,13 @@ export const appRoutes = createRoutesFromElements(
       <Route path="/hosts/new" lazy={page(() => import('./pages/hosts/CreateHost'))} />
       <Route path="/manage/:handle" lazy={page(() => import('./pages/host/HostWorkspaceLayout'))}>
         <Route index lazy={page(() => import('./pages/host/Overview'))} />
-        {/* Hidden until Module 2 (decision E-1): an old link to the schedule lands on the workspace overview. */}
-        {FEATURES.schedule ? (
-          <Route path="schedule" lazy={page(() => import('./pages/host/Schedule'))} />
-        ) : (
-          <Route path="schedule" element={<Navigate to=".." replace />} />
-        )}
+        <Route path="events" lazy={page(() => import('./pages/host/Events'))} />
+        <Route path="events/new" lazy={page(() => import('./pages/host/EventEditor'))} />
+        <Route path="events/:eventId" lazy={page(() => import('./pages/host/EventEditor'))} />
+        <Route path="classes" lazy={page(() => import('./pages/host/Classes'))} />
+        <Route path="classes/new" lazy={page(() => import('./pages/host/ClassDetail'))} />
+        <Route path="classes/:seriesId" lazy={page(() => import('./pages/host/ClassDetail'))} />
+        <Route path="schedule" lazy={page(() => import('./pages/host/Schedule'))} />
         <Route path="profile" lazy={page(() => import('./pages/host/ProfileEditor'))} />
         <Route path="team" lazy={page(() => import('./pages/host/Team'))} />
         <Route path="settings" lazy={page(() => import('./pages/host/Settings'))} />

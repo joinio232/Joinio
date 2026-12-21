@@ -3,27 +3,23 @@ import { CalendarDays, Pencil } from 'lucide-react';
 import { useEffect } from 'react';
 import { useParams } from 'react-router';
 import { HostProfileHeader } from '../../components/host/HostProfileHeader';
-import { ScheduleBoard } from '../../components/schedule/ScheduleBoard';
 import { PublicHeader } from '../../components/layout/PublicHeader';
+import { ScheduleBoard } from '../../components/schedule/ScheduleBoard';
 import { ErrorState } from '../../components/StateViews';
-import { Button, ButtonLink } from '../../components/ui/Button';
+import { ButtonLink } from '../../components/ui/Button';
 import { Skeleton } from '../../components/ui/Spinner';
 import { api } from '../../lib/backend';
-import { FEATURES } from '../../lib/features';
 import { formatMonthYear } from '../../lib/format';
 import { hostVars } from '../../lib/hostColors';
 import { ACTIVITY_FOCUS_NOUN } from '../../lib/labels';
+import { usePublicHostSchedule } from '../../lib/queries';
 
 const UPCOMING_TITLE = { events: 'Upcoming events', classes: 'Upcoming classes', both: 'Upcoming events & classes' } as const;
 
 export default function HostPublicProfile() {
   const { handle = '' } = useParams();
   const query = useQuery({ queryKey: ['public-host', handle], queryFn: () => api.getPublicHost(handle) });
-  const schedule = useQuery({
-    queryKey: ['public-schedule', handle],
-    queryFn: () => api.listPublicSchedule(handle),
-    enabled: FEATURES.schedule && query.isSuccess,
-  });
+  const schedule = usePublicHostSchedule(query.isSuccess ? handle : '');
 
   useEffect(() => {
     if (query.data) document.title = `${query.data.name} · Joinio`;
@@ -58,24 +54,10 @@ export default function HostPublicProfile() {
                     <Pencil className="size-4" aria-hidden="true" />
                     Edit profile
                   </ButtonLink>
-                ) : (
-                  <Button disabled aria-describedby="follow-note" className="disabled:opacity-60">
-                    Follow
-                    <span className="rounded-full bg-paper/20 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase">Soon</span>
-                    <span id="follow-note" className="sr-only">
-                      Following hosts isn’t available yet.
-                    </span>
-                  </Button>
-                )
+                ) : undefined
               }
             />
 
-            {/* The public timetable is hidden until Module 2 (decision E-1); only the "since" line remains. */}
-            {!FEATURES.schedule ? (
-              <div className="mx-auto max-w-6xl px-4 pt-10 pb-16 sm:px-6">
-                <p className="text-sm text-ink-3">On Joinio since {formatMonthYear(query.data.createdAt)}</p>
-              </div>
-            ) : (
             <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20" aria-labelledby="upcoming" style={hostVars(query.data.color)}>
               <h2 id="upcoming" className="text-3xl">
                 {UPCOMING_TITLE[query.data.activityFocus]}
@@ -95,9 +77,12 @@ export default function HostPublicProfile() {
                 </p>
               ) : schedule.data && schedule.data.length > 0 ? (
                 <div className="mt-6">
-                  <ScheduleBoard label={`${query.data.name} schedule`} activities={schedule.data} />
-                  {/* Kept so sample availability can never pass for real numbers if this is switched on early. */}
-                  <p className="mt-4 text-sm text-ink-3">Spaces shown are sample data.</p>
+                  <ScheduleBoard
+                    label={`${query.data.name} schedule`}
+                    items={schedule.data}
+                    timeZone={schedule.data[0]?.timezone ?? 'Australia/Melbourne'}
+                    hostCoverUrl={query.data.coverUrl}
+                  />
                 </div>
               ) : (
                 <div className="mt-6 flex flex-col items-start gap-4 rounded-card border border-dashed border-line-strong px-6 py-10 sm:flex-row sm:items-center sm:px-8">
@@ -114,7 +99,6 @@ export default function HostPublicProfile() {
               )}
               <p className="mt-10 text-sm text-ink-3">On Joinio since {formatMonthYear(query.data.createdAt)}</p>
             </section>
-            )}
           </>
         )}
       </main>
