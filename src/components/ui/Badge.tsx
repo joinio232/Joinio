@@ -1,7 +1,22 @@
 import type { ReactNode } from 'react';
-import type { HostRole, InvitationStatus } from '../../lib/backend/types';
+import type {
+  BookingPaymentStatus,
+  BookingStatus,
+  HostRole,
+  InvitationStatus,
+  OfflineFeeStatus,
+  PaymentStatus,
+  RefundStatus,
+} from '../../lib/backend/types';
 import { cx } from '../../lib/cx';
-import { ROLE_LABELS } from '../../lib/labels';
+import {
+  BOOKING_PAYMENT_STATUS_LABELS,
+  BOOKING_STATUS_LABELS,
+  OFFLINE_FEE_STATUS_LABELS,
+  PAYMENT_STATUS_LABELS,
+  REFUND_STATUS_LABELS,
+  ROLE_LABELS,
+} from '../../lib/labels';
 
 type Tone = 'neutral' | 'ink' | 'success' | 'warn' | 'danger' | 'info' | 'outline';
 
@@ -50,4 +65,68 @@ const invitationTones: Record<InvitationStatus, { tone: Tone; label: string }> =
 export function InvitationBadge({ status }: { status: InvitationStatus }) {
   const { tone, label } = invitationTones[status];
   return <Badge tone={tone}><Dot />{label}</Badge>;
+}
+
+const bookingStatusTones: Record<BookingStatus, Tone> = {
+  confirmed: 'success',
+  pending_payment: 'warn',
+  awaiting_manual_confirmation: 'warn',
+  cancelled: 'danger',
+  expired: 'neutral',
+};
+
+export function BookingStatusBadge({ status }: { status: BookingStatus }) {
+  return <Badge tone={bookingStatusTones[status]}><Dot />{BOOKING_STATUS_LABELS[status]}</Badge>;
+}
+
+const paymentStatusTones: Record<BookingPaymentStatus, Tone> = {
+  not_required: 'neutral',
+  pending: 'warn',
+  awaiting_manual_confirmation: 'warn',
+  succeeded: 'success',
+  failed: 'danger',
+  expired: 'neutral',
+  cancelled: 'neutral',
+};
+
+export function PaymentStatusBadge({ status }: { status: BookingPaymentStatus }) {
+  return <Badge tone={paymentStatusTones[status]}>{BOOKING_PAYMENT_STATUS_LABELS[status]}</Badge>;
+}
+
+const paymentRecordTones: Record<PaymentStatus, Tone> = {
+  initiated: 'neutral',
+  pending_customer_action: 'warn',
+  awaiting_manual_confirmation: 'warn',
+  succeeded: 'success',
+  failed: 'danger',
+  expired: 'neutral',
+  cancelled: 'neutral',
+};
+
+export function PaymentRecordStatusBadge({ status }: { status: PaymentStatus }) {
+  return <Badge tone={paymentRecordTones[status]}><Dot />{PAYMENT_STATUS_LABELS[status]}</Badge>;
+}
+
+const refundStatusTones: Record<RefundStatus, Tone> = {
+  requested: 'info',
+  pending_provider: 'warn',
+  succeeded: 'success',
+  failed: 'danger',
+  cancelled: 'neutral',
+};
+
+export function RefundStatusBadge({ status }: { status: RefundStatus }) {
+  return <Badge tone={refundStatusTones[status]}><Dot />{REFUND_STATUS_LABELS[status]}</Badge>;
+}
+
+const offlineFeeTones: Record<OfflineFeeStatus, Tone> = {
+  accrued: 'warn',
+  invoiced: 'info',
+  settled: 'success',
+  waived: 'neutral',
+  voided_refund: 'neutral',
+};
+
+export function OfflineFeeStatusBadge({ status }: { status: OfflineFeeStatus }) {
+  return <Badge tone={offlineFeeTones[status]}>{OFFLINE_FEE_STATUS_LABELS[status]}</Badge>;
 }

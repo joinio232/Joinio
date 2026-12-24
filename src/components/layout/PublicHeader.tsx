@@ -52,6 +52,13 @@ export function PublicHeader({ next }: { next?: string }) {
           <Logo to="/" />
           <nav aria-label="Main" className="ml-auto flex items-center gap-1 sm:gap-2">
             <Link
+              to="/explore"
+              viewTransition
+              className="press rounded-full px-3 py-2 text-sm font-medium text-ink-2 hover:bg-ink/[0.06] hover:text-ink"
+            >
+              Explore
+            </Link>
+            <Link
               to={`/signup?next=${encodeURIComponent('/hosts/new')}`}
               className="press rounded-full px-3 py-2 text-sm font-medium text-ink-2 hover:bg-ink/[0.06] hover:text-ink max-sm:hidden"
             >

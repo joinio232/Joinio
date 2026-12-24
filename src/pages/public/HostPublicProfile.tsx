@@ -1,25 +1,52 @@
-import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, Pencil } from 'lucide-react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { CalendarDays, Check, Heart, Pencil } from 'lucide-react';
 import { useEffect } from 'react';
-import { useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
+import { useAuth } from '../../auth/AuthProvider';
 import { HostProfileHeader } from '../../components/host/HostProfileHeader';
 import { PublicHeader } from '../../components/layout/PublicHeader';
 import { ScheduleBoard } from '../../components/schedule/ScheduleBoard';
 import { ErrorState } from '../../components/StateViews';
-import { ButtonLink } from '../../components/ui/Button';
+import { Button, ButtonLink } from '../../components/ui/Button';
 import { Skeleton } from '../../components/ui/Spinner';
-import { api } from '../../lib/backend';
+import { useToast } from '../../components/ui/Toast';
+import { api, errorMessage } from '../../lib/backend';
 import { formatMonthYear } from '../../lib/format';
 import { hostVars } from '../../lib/hostColors';
 import { ACTIVITY_FOCUS_NOUN } from '../../lib/labels';
-import { usePublicHostSchedule } from '../../lib/queries';
+import { useHostFollowStatus, usePublicHostSchedule, useRefreshAll } from '../../lib/queries';
 
 const UPCOMING_TITLE = { events: 'Upcoming events', classes: 'Upcoming classes', both: 'Upcoming events & classes' } as const;
 
 export default function HostPublicProfile() {
   const { handle = '' } = useParams();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const refreshAll = useRefreshAll();
   const query = useQuery({ queryKey: ['public-host', handle], queryFn: () => api.getPublicHost(handle) });
   const schedule = usePublicHostSchedule(query.isSuccess ? handle : '');
+  const followStatus = useHostFollowStatus(query.isSuccess ? handle : undefined);
+
+  const toggleFollow = useMutation({
+    mutationFn: async () => {
+      if (followStatus.data?.isFollowing) return api.unfollowHost(handle);
+      return api.followHost(handle);
+    },
+    onSuccess: (next) => {
+      refreshAll();
+      toast.info(next.isFollowing ? `Following ${query.data?.name ?? 'host'}.` : `Unfollowed ${query.data?.name ?? 'host'}.`);
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+
+  const onFollowClick = () => {
+    if (!user) {
+      navigate(`/signin?next=${encodeURIComponent(`/h/${handle}`)}`);
+      return;
+    }
+    toggleFollow.mutate();
+  };
 
   useEffect(() => {
     if (query.data) document.title = `${query.data.name} · Joinio`;
@@ -49,12 +76,38 @@ export default function HostPublicProfile() {
               host={query.data}
               transitionName={`cover-${query.data.handle}`}
               actions={
-                query.data.viewerCanManage ? (
-                  <ButtonLink to={`/manage/${query.data.handle}/profile`} viewTransition variant="secondary">
-                    <Pencil className="size-4" aria-hidden="true" />
-                    Edit profile
-                  </ButtonLink>
-                ) : undefined
+                <>
+                  <Button
+                    variant={followStatus.data?.isFollowing ? 'secondary' : 'primary'}
+                    loading={toggleFollow.isPending}
+                    disabled={followStatus.isPending}
+                    aria-pressed={followStatus.data?.isFollowing ?? false}
+                    onClick={onFollowClick}
+                  >
+                    {followStatus.data?.isFollowing ? (
+                      <>
+                        <Check className="size-4" aria-hidden="true" />
+                        Following
+                      </>
+                    ) : (
+                      <>
+                        <Heart className="size-4" aria-hidden="true" />
+                        Follow
+                      </>
+                    )}
+                    {followStatus.data && (
+                      <span className="ml-0.5 rounded-full bg-ink/10 px-2 py-0.5 text-xs tabular-nums">
+                        {followStatus.data.followerCount}
+                      </span>
+                    )}
+                  </Button>
+                  {query.data.viewerCanManage && (
+                    <ButtonLink to={`/manage/${query.data.handle}/profile`} viewTransition variant="secondary">
+                      <Pencil className="size-4" aria-hidden="true" />
+                      Edit profile
+                    </ButtonLink>
+                  )}
+                </>
               }
             />
 
@@ -82,6 +135,20 @@ export default function HostPublicProfile() {
                     items={schedule.data}
                     timeZone={schedule.data[0]?.timezone ?? 'Australia/Melbourne'}
                     hostCoverUrl={query.data.coverUrl}
+                    renderAction={(item) => (
+                      <ButtonLink
+                        to={
+                          item.sourceKind === 'event'
+                            ? `/events/${item.sourceId}`
+                            : `/classes/${item.parentSeriesId}?session=${encodeURIComponent(item.sourceId)}`
+                        }
+                        viewTransition
+                        size="sm"
+                        variant="secondary"
+                      >
+                        View &amp; book
+                      </ButtonLink>
+                    )}
                   />
                 </div>
               ) : (

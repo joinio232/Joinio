@@ -1,4 +1,4 @@
-import { Mail } from 'lucide-react';
+import { Compass, Mail } from 'lucide-react';
 import { Link, Outlet, useMatch } from 'react-router';
 import { useDisplayedHostColor } from '../../lib/colorPreview';
 import { cx } from '../../lib/cx';
@@ -56,6 +56,14 @@ export function AppHeader() {
         <span className="hidden h-6 w-px bg-line sm:block" aria-hidden="true" />
         <ContextSwitcher />
         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+          <Link
+            to="/explore"
+            viewTransition
+            className="press flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-ink-2 hover:bg-ink/[0.06] hover:text-ink"
+          >
+            <Compass className="size-[18px]" aria-hidden="true" />
+            <span className="sr-only sm:not-sr-only">Explore</span>
+          </Link>
           {invitations.length > 0 && (
             <Link
               to="/home#invitations"

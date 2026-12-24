@@ -113,11 +113,14 @@ export default function Landing() {
               everyone else one account to join them.
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
-              <ButtonLink to={hostSetupPath} size="lg">
-                Start hosting
+              <ButtonLink to="/explore" viewTransition size="lg" variant="accent">
+                Explore events &amp; classes
                 <ArrowRight className="size-4" aria-hidden="true" />
               </ButtonLink>
-              <ButtonLink to={signInPath} size="lg" variant="secondary">
+              <ButtonLink to={hostSetupPath} size="lg" variant="secondary">
+                Start hosting
+              </ButtonLink>
+              <ButtonLink to={signInPath} size="lg" variant="ghost">
                 {user ? 'Go to your account' : 'Sign in'}
               </ButtonLink>
             </div>
