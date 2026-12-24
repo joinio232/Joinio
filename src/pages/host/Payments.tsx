@@ -5,6 +5,7 @@ import { ErrorState, NoPermissionPanel } from '../../components/StateViews';
 import {
   Badge,
   BookingStatusBadge,
+  DemoBadge,
   OfflineFeeStatusBadge,
   PaymentRecordStatusBadge,
   RefundStatusBadge,
@@ -124,7 +125,10 @@ function PaymentSettingsSection({ hostId, account }: { hostId: string; account: 
         <div className="flex flex-col gap-4 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-paper/50 p-4">
             <div>
-              <p className="text-xs font-semibold tracking-wide text-ink-3 uppercase">Status (test mode)</p>
+              <p className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-ink-3 uppercase">
+                <span>Status (test mode)</span>
+                <DemoBadge className="h-5 px-2 text-[10px]" />
+              </p>
               <p className="mt-1 font-medium text-ink">
                 {stripeConnected
                   ? 'Connected & ready for test checkout'
@@ -499,7 +503,10 @@ export default function Payments() {
                         {p.participantEmail && <p className="text-xs text-ink-3">{p.participantEmail}</p>}
                       </td>
                       <td className="py-3 pr-3 align-top">
-                        <Badge tone="outline">{PAYMENT_METHOD_LABELS[p.method]}</Badge>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone="outline">{PAYMENT_METHOD_LABELS[p.method]}</Badge>
+                          {p.method === 'stripe_card' && <DemoBadge className="h-5 px-2 text-[10px]" />}
+                        </div>
                       </td>
                       <td className="py-3 pr-3 align-top">
                         {p.bookingStatus ? <BookingStatusBadge status={p.bookingStatus} /> : '—'}
@@ -517,7 +524,7 @@ export default function Payments() {
                       </td>
                       <td className="py-3 pr-3 text-right align-top text-xs text-ink-2 tabular-nums">
                         {formatCurrencyCents(p.platformFeeCents, p.currency)}
-                        {p.method !== 'stripe_card' && <p className="text-[11px] text-ink-3">Accrued</p>}
+                        {p.method !== 'stripe_card' && p.platformFeeCents > 0 && <p className="text-[11px] text-ink-3">Accrued</p>}
                       </td>
                       <td className="py-3 text-right align-top">
                         <div className="flex justify-end gap-1.5">
@@ -593,7 +600,12 @@ export default function Payments() {
                         <p className="font-mono text-xs font-semibold text-ink">{r.bookingReference ?? r.paymentId}</p>
                         {r.stripeRefundId && <p className="font-mono text-[11px] text-ink-3">{r.stripeRefundId}</p>}
                       </td>
-                      <td className="py-3 pr-3 text-xs text-ink-2">{r.refundMethod.replace('_', ' ')}</td>
+                      <td className="py-3 pr-3 text-xs text-ink-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{r.refundMethod.replace('_', ' ')}</span>
+                          {r.refundMethod === 'stripe_refund' && <DemoBadge className="h-5 px-2 text-[10px]" />}
+                        </div>
+                      </td>
                       <td className="py-3 pr-3 text-xs text-ink-2">{REFUND_REASON_LABELS[r.reason]}</td>
                       <td className="py-3 pr-3">
                         <RefundStatusBadge status={r.status} />
@@ -611,7 +623,7 @@ export default function Payments() {
                               onClick={() => simulateRefundWebhook.mutate({ refund: r, outcome: 'succeeded' })}
                             >
                               <RefreshCw className="size-3.5" aria-hidden="true" />
-                              Simulate succeeded
+                              Simulate succeeded (DEMO)
                             </Button>
                             <Button
                               size="sm"
@@ -620,7 +632,7 @@ export default function Payments() {
                               loading={simulateRefundWebhook.isPending}
                               onClick={() => simulateRefundWebhook.mutate({ refund: r, outcome: 'failed' })}
                             >
-                              Simulate failed
+                              Simulate failed (DEMO)
                             </Button>
                           </div>
                         ) : (

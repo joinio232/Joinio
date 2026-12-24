@@ -82,6 +82,8 @@ import {
   type Membership,
   type MyHost,
   type MyInvitation,
+  type MyPaymentTransactionView,
+  type MyRefundSummary,
   type OfflineFeeView,
   type OfflinePlatformFeeRecord,
   type OutboxEmail,
@@ -280,6 +282,8 @@ export interface CreateClassSeriesInput {
   currency?: string | null;
   acceptsClassPass?: boolean;
   creditsRequired?: number | null;
+  acceptsStripe?: boolean;
+  acceptsManualPayment?: boolean;
   lateCancelCutoffMinutes?: number | null;
   lateCancelForfeitsCredit?: boolean;
   cancellationPolicySummary?: string;
@@ -438,6 +442,7 @@ export interface CreateClassBookingInput {
   /** 'free' | 'drop_in' | 'class_credit'. Inferred as 'class_credit' if classPassId is supplied without settlement. */
   settlement?: ClassSettlementMethod;
   classPassId?: ID;
+  paymentMethod?: PaymentMethod;
   idempotencyKey?: string;
 }
 
@@ -1939,8 +1944,12 @@ export class MockBackend {
       .filter((cs) => cs.classSeriesId === s.id)
       .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
       .map((cs) => ({ ...cs }));
+    const acc = this.ensureHostPaymentAccount(s.hostId);
+    const stripeReady = acc.stripeOnboardingStatus === 'enabled' && acc.chargesEnabled;
     return {
       ...rest,
+      acceptsStripe: s.acceptsStripe ?? stripeReady,
+      acceptsManualPayment: s.acceptsManualPayment ?? true,
       category: { ...this.categoryById(s.categoryId) },
       slots,
       sessions,
@@ -2065,6 +2074,7 @@ export class MockBackend {
     errors.throwIfAny();
 
     const now = this.nowIso();
+    const acc = this.ensureHostPaymentAccount(hostId);
     const series: ClassSeries = {
       id: uid('cls'),
       hostId,
@@ -2088,6 +2098,8 @@ export class MockBackend {
       currency,
       acceptsClassPass,
       creditsRequired,
+      acceptsStripe: input.acceptsStripe ?? (acc.stripeOnboardingStatus === 'enabled' && acc.chargesEnabled),
+      acceptsManualPayment: input.acceptsManualPayment ?? true,
       lateCancelCutoffMinutes,
       lateCancelForfeitsCredit,
       cancellationPolicySummary,
@@ -2221,6 +2233,9 @@ export class MockBackend {
       currency: nextCurrency,
       acceptsClassPass: nextAcceptsClassPass,
       creditsRequired: nextCreditsRequired,
+      acceptsStripe: patch.acceptsStripe !== undefined ? patch.acceptsStripe : series.acceptsStripe,
+      acceptsManualPayment:
+        patch.acceptsManualPayment !== undefined ? patch.acceptsManualPayment : series.acceptsManualPayment,
       lateCancelCutoffMinutes: nextLateCancelCutoff,
       lateCancelForfeitsCredit: nextLateCancelForfeits,
       cancellationPolicySummary: patch.cancellationPolicySummary !== undefined ? patch.cancellationPolicySummary.trim() : series.cancellationPolicySummary,
@@ -3223,6 +3238,11 @@ export class MockBackend {
         };
       });
 
+    const hostAcc = this.ensureHostPaymentAccount(series.hostId);
+    const stripeReady = hostAcc.stripeOnboardingStatus === 'enabled' && hostAcc.chargesEnabled && !!hostAcc.stripeAccountId;
+    const acceptsStripe = series.acceptsStripe ?? stripeReady;
+    const acceptsManualPayment = series.acceptsManualPayment ?? true;
+
     return {
       id: series.id,
       title: series.title,
@@ -3244,6 +3264,11 @@ export class MockBackend {
       currency: series.currency ?? 'AUD',
       acceptsClassPass: series.acceptsClassPass,
       creditsRequired: series.creditsRequired,
+      acceptsStripe,
+      acceptsManualPayment,
+      stripeReady,
+      cashEnabled: acceptsManualPayment && hostAcc.cashEnabled,
+      payidEnabled: acceptsManualPayment && hostAcc.payidEnabled && !!hostAcc.payidIdentifier.trim(),
       lateCancelCutoffMinutes: series.lateCancelCutoffMinutes,
       lateCancelForfeitsCredit: series.lateCancelForfeitsCredit,
       cancellationPolicySummary: series.cancellationPolicySummary,
@@ -3437,6 +3462,133 @@ export class MockBackend {
 
   // ─── Participant Bookings (same-event-loop safe + Web Locks when available) ─
 
+  private toMyRefundSummary(r: RefundRecord): MyRefundSummary {
+    return {
+      id: r.id,
+      refundMethod: r.refundMethod,
+      status: r.status,
+      amountCents: r.amountCents,
+      currency: r.currency,
+      reason: r.reason,
+      reasonDetail: r.reasonDetail,
+      stripeRefundId: r.stripeRefundId,
+      failureReason: r.failureReason,
+      processedAt: r.processedAt,
+      createdAt: r.createdAt,
+      isSimulatedDemo: r.refundMethod === 'stripe_refund',
+    };
+  }
+
+  private resolveBookingActivityTitle(booking: BookingRecord | undefined): string {
+    if (!booking) return 'Activity booking';
+    if (booking.targetKind === 'event' && booking.eventId) {
+      return this.db.events.find((e) => e.id === booking.eventId)?.title ?? 'Event booking';
+    }
+    if (booking.targetKind === 'class' && booking.classSessionId) {
+      const cs = this.db.classSessions.find((s) => s.id === booking.classSessionId);
+      const series = cs ? this.db.classSeries.find((c) => c.id === cs.classSeriesId) : undefined;
+      return series?.title ?? 'Class booking';
+    }
+    return 'Activity booking';
+  }
+
+  private resolvePaymentCheckoutSetup(
+    hostId: ID,
+    userId: ID,
+    method: PaymentMethod,
+    acceptsStripe: boolean,
+    acceptsManualPayment: boolean,
+    kindLabel: 'event' | 'class',
+    nowMs: number,
+  ): {
+    hostAcc: HostPaymentAccount;
+    status: BookingStatus;
+    paymentStatus: BookingPaymentStatus;
+    holdExpiresAt: string | null;
+  } {
+    this.assertPaymentMethodAllowed(hostId, userId, method, nowMs);
+    const hostAcc = this.ensureHostPaymentAccount(hostId);
+    if (method === 'stripe_card') {
+      if (!acceptsStripe) {
+        throw new ApiError('conflict', `Card payments are not enabled for this ${kindLabel}.`);
+      }
+      if (hostAcc.stripeOnboardingStatus !== 'enabled' || !hostAcc.chargesEnabled || !hostAcc.stripeAccountId) {
+        throw new ApiError('conflict', 'This host has not completed Stripe Standard Connect onboarding.');
+      }
+      return { hostAcc, status: 'pending_payment', paymentStatus: 'pending', holdExpiresAt: null };
+    }
+    if (!acceptsManualPayment) {
+      throw new ApiError(
+        'conflict',
+        method === 'cash' ? `Cash payment is not available for this ${kindLabel}.` : `PayID payment is not available for this ${kindLabel}.`,
+      );
+    }
+    if (method === 'cash' && !hostAcc.cashEnabled) {
+      throw new ApiError('conflict', `Cash payment is not available for this ${kindLabel}.`);
+    }
+    if (method === 'payid' && (!hostAcc.payidEnabled || !hostAcc.payidIdentifier.trim())) {
+      throw new ApiError('conflict', `PayID payment is not available for this ${kindLabel}.`);
+    }
+    const holdExpiresAt =
+      hostAcc.manualPaymentAutoExpireEnabled && hostAcc.manualPaymentHoldMinutes && hostAcc.manualPaymentHoldMinutes > 0
+        ? new Date(nowMs + hostAcc.manualPaymentHoldMinutes * 60_000).toISOString()
+        : null;
+    return {
+      hostAcc,
+      status: 'awaiting_manual_confirmation',
+      paymentStatus: 'awaiting_manual_confirmation',
+      holdExpiresAt,
+    };
+  }
+
+  private createPaymentRecord(params: {
+    hostId: ID;
+    userId: ID;
+    bookingId: ID;
+    method: PaymentMethod;
+    currency: string;
+    grossSubtotalCents: number;
+    hostDiscountCents: number;
+    platformDiscountCents: number;
+    amountDueCents: number;
+    platformFeeCents: number;
+    hostAcc: HostPaymentAccount;
+    idempotencyKey: string | null;
+    holdExpiresAt: string | null;
+    nowIso: string;
+  }): PaymentRecord {
+    const isStripe = params.method === 'stripe_card';
+    return {
+      id: uid('pay'),
+      hostId: params.hostId,
+      userId: params.userId,
+      bookingId: params.bookingId,
+      classPassId: null,
+      method: params.method,
+      status: isStripe ? 'initiated' : 'awaiting_manual_confirmation',
+      currency: params.currency,
+      grossSubtotalCents: params.grossSubtotalCents,
+      hostDiscountCents: params.hostDiscountCents,
+      platformDiscountCents: params.platformDiscountCents,
+      amountDueCents: params.amountDueCents,
+      platformFeeCents: params.platformFeeCents,
+      stripeApplicationFeeCents: isStripe ? params.platformFeeCents : null,
+      amountCapturedCents: 0,
+      stripeConnectedAccountId: isStripe ? params.hostAcc.stripeAccountId : null,
+      stripeCheckoutSessionId: isStripe ? `cs_test_${uid('s').slice(2)}` : null,
+      stripePaymentIntentId: isStripe ? `pi_test_${uid('p').slice(2)}` : null,
+      stripeChargeId: null,
+      idempotencyKey: params.idempotencyKey ? `pay_${params.userId}_${params.idempotencyKey}` : `pay_${params.bookingId}`,
+      manualReferenceNote: null,
+      confirmedAt: null,
+      confirmedByUserId: null,
+      expiresAt: params.holdExpiresAt,
+      failureReason: null,
+      createdAt: params.nowIso,
+      updatedAt: params.nowIso,
+    };
+  }
+
   private toBookingDetailView(booking: BookingRecord): BookingDetailView {
     const host = this.db.hosts.find((h) => h.id === booking.hostId);
     if (!host) throw new ApiError('not_found', "We couldn't find the host for this booking.");
@@ -3515,6 +3667,13 @@ export class MockBackend {
     });
 
     const payment = this.db.payments.find((p) => p.bookingId === booking.id);
+    const refunds = this.db.refunds
+      .filter((r) => r.bookingId === booking.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((r) => this.toMyRefundSummary(r));
+    const refundedCents = refunds
+      .filter((r) => r.status === 'succeeded')
+      .reduce((sum, r) => sum + r.amountCents, 0);
     const redemption = this.db.discountRedemptions.find((r) => r.bookingId === booking.id && r.status !== 'reversed');
     const subtotalCents = rawItems.reduce((sum, bi) => sum + bi.lineGrossCents, 0);
     const hostDiscountCents = rawItems.reduce((sum, bi) => sum + (bi.hostDiscountCents ?? 0), 0);
@@ -3542,6 +3701,8 @@ export class MockBackend {
       paymentStatus: booking.paymentStatus,
       paymentId: payment?.id ?? null,
       paymentMethod: payment?.method ?? booking.paymentMethod ?? null,
+      paymentFailureReason: payment?.failureReason ?? null,
+      paymentConfirmedAt: payment?.confirmedAt ?? null,
       stripeCheckoutSessionId: payment?.stripeCheckoutSessionId ?? null,
       stripePaymentIntentId: payment?.stripePaymentIntentId ?? null,
       subtotalCents,
@@ -3550,6 +3711,8 @@ export class MockBackend {
       platformFeeCents,
       discountCode: redemption?.codeSnapshot ?? null,
       feeDisclosure: booking.targetKind === 'event' ? STRIPE_FEE_DISCLOSURE : undefined,
+      refundedCents,
+      refunds,
       totalCents: booking.totalCents,
       currency: booking.currency,
       usesClassPass,
@@ -3633,40 +3796,27 @@ export class MockBackend {
       const amountDueCents = priced.preview.amountDueCents;
       const isFree = amountDueCents === 0;
       const method = !isFree ? (input.paymentMethod ?? null) : null;
-      const hostAcc = this.ensureHostPaymentAccount(ev.hostId);
-
-      if (!isFree && method) {
-        this.assertPaymentMethodAllowed(ev.hostId, user.id, method, nowMs);
-        if (method === 'stripe_card') {
-          if (ev.acceptsStripe !== true) {
-            throw new ApiError('conflict', 'Card payments are not enabled for this event.');
-          }
-          if (hostAcc.stripeOnboardingStatus !== 'enabled' || !hostAcc.chargesEnabled || !hostAcc.stripeAccountId) {
-            throw new ApiError('conflict', 'This host has not completed Stripe Standard Connect onboarding.');
-          }
-        } else if (method === 'cash') {
-          if (ev.acceptsManualPayment === false || !hostAcc.cashEnabled) {
-            throw new ApiError('conflict', 'Cash payment is not available for this event.');
-          }
-        } else if (method === 'payid') {
-          if (ev.acceptsManualPayment === false || !hostAcc.payidEnabled || !hostAcc.payidIdentifier.trim()) {
-            throw new ApiError('conflict', 'PayID payment is not available for this event.');
-          }
-        }
-      }
-
       const nowIso = this.nowIso();
+      let hostAcc = this.ensureHostPaymentAccount(ev.hostId);
       let status: BookingStatus = 'confirmed';
       let paymentStatus: BookingPaymentStatus = 'not_required';
       let holdExpiresAt: string | null = null;
 
       if (!isFree) {
-        if (method === 'cash' || method === 'payid') {
-          status = 'awaiting_manual_confirmation';
-          paymentStatus = 'awaiting_manual_confirmation';
-          if (hostAcc.manualPaymentAutoExpireEnabled && hostAcc.manualPaymentHoldMinutes && hostAcc.manualPaymentHoldMinutes > 0) {
-            holdExpiresAt = new Date(nowMs + hostAcc.manualPaymentHoldMinutes * 60_000).toISOString();
-          }
+        if (method) {
+          const setup = this.resolvePaymentCheckoutSetup(
+            ev.hostId,
+            user.id,
+            method,
+            ev.acceptsStripe === true,
+            ev.acceptsManualPayment !== false,
+            'event',
+            nowMs,
+          );
+          hostAcc = setup.hostAcc;
+          status = setup.status;
+          paymentStatus = setup.paymentStatus;
+          holdExpiresAt = setup.holdExpiresAt;
         } else {
           status = 'pending_payment';
           paymentStatus = 'pending';
@@ -3751,36 +3901,22 @@ export class MockBackend {
       }
 
       if (!isFree && method) {
-        const isStripe = method === 'stripe_card';
-        const pay: PaymentRecord = {
-          id: uid('pay'),
+        const pay = this.createPaymentRecord({
           hostId: ev.hostId,
           userId: user.id,
           bookingId: booking.id,
-          classPassId: null,
           method,
-          status: isStripe ? 'initiated' : 'awaiting_manual_confirmation',
           currency: priced.preview.currency,
           grossSubtotalCents: priced.preview.grossSubtotalCents,
           hostDiscountCents: priced.preview.hostDiscountCents,
           platformDiscountCents: priced.preview.platformDiscountCents,
           amountDueCents,
           platformFeeCents: priced.preview.platformFeeCents,
-          stripeApplicationFeeCents: isStripe ? priced.preview.platformFeeCents : null,
-          amountCapturedCents: 0,
-          stripeConnectedAccountId: isStripe ? hostAcc.stripeAccountId : null,
-          stripeCheckoutSessionId: isStripe ? `cs_test_${uid('s').slice(2)}` : null,
-          stripePaymentIntentId: isStripe ? `pi_test_${uid('p').slice(2)}` : null,
-          stripeChargeId: null,
-          idempotencyKey: idempotencyKey ? `pay_${user.id}_${idempotencyKey}` : `pay_${booking.id}`,
-          manualReferenceNote: null,
-          confirmedAt: null,
-          confirmedByUserId: null,
-          expiresAt: holdExpiresAt,
-          failureReason: null,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        };
+          hostAcc,
+          idempotencyKey,
+          holdExpiresAt,
+          nowIso,
+        });
         this.db.payments.push(pay);
       } else if (isFree && priced.preview.platformFeeCents > 0) {
         // Only reachable when PO configures zero_net_discount_policy = 'charge_pre_discount_fee'.
@@ -3950,6 +4086,35 @@ export class MockBackend {
       }
 
       const isFree = priceCents === 0;
+      const method = !isFree ? (input.paymentMethod ?? null) : null;
+      let hostAcc = this.ensureHostPaymentAccount(session.hostId);
+      let status: BookingStatus = 'confirmed';
+      let paymentStatus: BookingPaymentStatus = 'not_required';
+      let holdExpiresAt: string | null = null;
+
+      if (!isFree) {
+        if (method) {
+          const stripeReady =
+            hostAcc.stripeOnboardingStatus === 'enabled' && hostAcc.chargesEnabled && !!hostAcc.stripeAccountId;
+          const setup = this.resolvePaymentCheckoutSetup(
+            session.hostId,
+            user.id,
+            method,
+            series.acceptsStripe ?? stripeReady,
+            series.acceptsManualPayment ?? true,
+            'class',
+            nowMs,
+          );
+          hostAcc = setup.hostAcc;
+          status = setup.status;
+          paymentStatus = setup.paymentStatus;
+          holdExpiresAt = setup.holdExpiresAt;
+        } else {
+          status = 'pending_payment';
+          paymentStatus = 'pending';
+        }
+      }
+
       const booking: BookingRecord = {
         id: uid('bkg'),
         bookingReference: this.generateBookingReference(),
@@ -3959,11 +4124,14 @@ export class MockBackend {
         targetKind: 'class',
         eventId: null,
         classSessionId: session.id,
-        status: isFree ? 'confirmed' : 'pending_payment',
-        paymentStatus: isFree ? 'not_required' : 'pending',
+        status,
+        paymentStatus,
+        paymentMethod: method,
+        discountAppliedCents: 0,
+        platformFeeCents: 0,
         totalCents: priceCents,
         currency,
-        holdExpiresAt: null,
+        holdExpiresAt,
         cancelledAt: null,
         cancellationReason: null,
         cancellationCreditOutcome: 'none',
@@ -3993,6 +4161,27 @@ export class MockBackend {
       session.updatedAt = nowIso;
       this.db.bookings.push(booking);
       this.db.bookingItems.push(item);
+
+      if (!isFree && method) {
+        const pay = this.createPaymentRecord({
+          hostId: session.hostId,
+          userId: user.id,
+          bookingId: booking.id,
+          method,
+          currency,
+          grossSubtotalCents: priceCents,
+          hostDiscountCents: 0,
+          platformDiscountCents: 0,
+          amountDueCents: priceCents,
+          platformFeeCents: 0,
+          hostAcc,
+          idempotencyKey,
+          holdExpiresAt,
+          nowIso,
+        });
+        this.db.payments.push(pay);
+      }
+
       this.commit();
       return this.toBookingDetailView(booking);
     });
@@ -4014,6 +4203,110 @@ export class MockBackend {
     const booking = this.db.bookings.find((b) => b.id === bookingId && b.userId === user.id);
     if (!booking) throw new ApiError('not_found', "We couldn't find that booking.");
     return this.toBookingDetailView(booking);
+  }
+
+  /**
+   * Lists the signed-in participant's payment & refund transactions (newest first).
+   * Clearly flags simulated Stripe test-mode transactions as `isSimulatedDemo: true`.
+   */
+  async listMyTransactions(): Promise<MyPaymentTransactionView[]> {
+    await this.network();
+    this.syncFromStore();
+    const user = this.requireUser();
+    return this.db.payments
+      .map((pay, index) => ({ pay, index }))
+      .filter(({ pay }) => pay.userId === user.id)
+      .sort((a, b) => b.pay.createdAt.localeCompare(a.pay.createdAt) || b.index - a.index)
+      .map(({ pay }) => {
+        const host = this.db.hosts.find((h) => h.id === pay.hostId);
+        const booking = pay.bookingId ? this.db.bookings.find((b) => b.id === pay.bookingId) : undefined;
+        const refunds = this.db.refunds
+          .filter((r) => r.paymentId === pay.id)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          .map((r) => this.toMyRefundSummary(r));
+        const refundedCents = refunds
+          .filter((r) => r.status === 'succeeded')
+          .reduce((sum, r) => sum + r.amountCents, 0);
+        return {
+          id: pay.id,
+          bookingId: pay.bookingId,
+          bookingReference: booking?.bookingReference ?? null,
+          bookingStatus: booking?.status ?? null,
+          targetKind: booking?.targetKind ?? null,
+          activityTitle: this.resolveBookingActivityTitle(booking),
+          host: host
+            ? this.summary(host)
+            : {
+                id: pay.hostId,
+                handle: 'host',
+                name: 'Host',
+                hostType: 'business',
+                activityFocus: 'both',
+                color: 'ember',
+                logoUrl: null,
+                coverUrl: null,
+                city: '',
+                suburb: '',
+                timezone: 'Australia/Melbourne',
+              },
+          method: pay.method,
+          status: pay.status,
+          currency: pay.currency,
+          grossSubtotalCents: pay.grossSubtotalCents,
+          hostDiscountCents: pay.hostDiscountCents,
+          platformDiscountCents: pay.platformDiscountCents,
+          amountDueCents: pay.amountDueCents,
+          amountCapturedCents: pay.amountCapturedCents,
+          platformFeeCents: pay.platformFeeCents,
+          stripePaymentIntentId: pay.stripePaymentIntentId,
+          stripeCheckoutSessionId: pay.stripeCheckoutSessionId,
+          stripeChargeId: pay.stripeChargeId,
+          failureReason: pay.failureReason,
+          confirmedAt: pay.confirmedAt,
+          createdAt: pay.createdAt,
+          updatedAt: pay.updatedAt,
+          isSimulatedDemo: pay.method === 'stripe_card',
+          refundedCents,
+          refunds,
+        };
+      });
+  }
+
+  /**
+   * Resets a failed or initiated Demo Stripe checkout attempt on a pending_payment booking
+   * with fresh synthetic test IDs so the participant can retry simulated payment without creating duplicate payment rows.
+   */
+  async retryStripeDemoCheckout(bookingId: ID): Promise<BookingDetailView> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const user = this.requireUser();
+      const booking = this.db.bookings.find((b) => b.id === bookingId && b.userId === user.id);
+      if (!booking) throw new ApiError('not_found', "We couldn't find that booking.");
+      if (booking.status !== 'pending_payment') {
+        throw new ApiError('conflict', 'Checkout can only be retried for a pending-payment booking.');
+      }
+      const pay = this.db.payments.find((p) => p.bookingId === booking.id && p.method === 'stripe_card');
+      if (!pay) {
+        throw new ApiError('conflict', 'This booking does not have a Stripe demo checkout session.');
+      }
+      if (pay.status === 'succeeded') {
+        throw new ApiError('conflict', 'This payment has already succeeded.');
+      }
+      if (pay.status !== 'failed' && pay.status !== 'initiated' && pay.status !== 'pending_customer_action') {
+        throw new ApiError('conflict', `Payment is ${pay.status} and cannot be retried.`);
+      }
+      const nowIso = this.nowIso();
+      pay.status = 'initiated';
+      pay.failureReason = null;
+      pay.stripeCheckoutSessionId = `cs_test_${uid('s').slice(2)}`;
+      pay.stripePaymentIntentId = `pi_test_${uid('p').slice(2)}`;
+      pay.updatedAt = nowIso;
+      booking.paymentStatus = 'pending';
+      booking.updatedAt = nowIso;
+      this.commit();
+      return this.toBookingDetailView(booking);
+    });
   }
 
   /**
@@ -4080,14 +4373,21 @@ export class MockBackend {
       }
 
       booking.status = 'cancelled';
-      // Never auto-refund succeeded payments; only cancel unpaid pending statuses.
-      if (booking.paymentStatus === 'pending' || booking.paymentStatus === 'awaiting_manual_confirmation') {
+      // Never auto-refund succeeded payments; only cancel unpaid / failed pending statuses.
+      if (
+        booking.paymentStatus === 'pending' ||
+        booking.paymentStatus === 'failed' ||
+        booking.paymentStatus === 'awaiting_manual_confirmation'
+      ) {
         booking.paymentStatus = 'cancelled';
       }
       for (const pay of this.db.payments) {
         if (
           pay.bookingId === booking.id &&
-          (pay.status === 'initiated' || pay.status === 'pending_customer_action' || pay.status === 'awaiting_manual_confirmation')
+          (pay.status === 'initiated' ||
+            pay.status === 'pending_customer_action' ||
+            pay.status === 'failed' ||
+            pay.status === 'awaiting_manual_confirmation')
         ) {
           pay.status = 'cancelled';
           pay.updatedAt = nowIso;
@@ -4688,7 +4988,6 @@ export class MockBackend {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((p) => {
         const booking = p.bookingId ? this.db.bookings.find((b) => b.id === p.bookingId) : undefined;
-        const ev = booking?.eventId ? this.db.events.find((e) => e.id === booking.eventId) : undefined;
         const participant = this.db.users.find((u) => u.id === p.userId);
         const totals = this.refundableTotals(p.id);
         return {
@@ -4696,7 +4995,7 @@ export class MockBackend {
           bookingId: p.bookingId,
           bookingReference: booking?.bookingReference ?? null,
           bookingStatus: booking?.status ?? null,
-          eventTitle: ev?.title ?? 'Activity booking',
+          eventTitle: this.resolveBookingActivityTitle(booking),
           participantName: this.nameOf(p.userId),
           participantEmail: canSeeEmail ? (participant?.email ?? null) : null,
           method: p.method,
@@ -5242,6 +5541,18 @@ export class MockBackend {
                 booking.holdExpiresAt = null;
                 booking.updatedAt = nowIso;
               }
+            } else if (booking.targetKind === 'class' && booking.classSessionId) {
+              const cs = this.db.classSessions.find((s) => s.id === booking.classSessionId);
+              if (!cs || (cs.effectiveCapacity !== null && cs.spotsAllocated + 1 > cs.effectiveCapacity)) {
+                okCap = false;
+              } else {
+                cs.spotsAllocated += 1;
+                cs.updatedAt = nowIso;
+                booking.status = 'confirmed';
+                booking.paymentStatus = 'succeeded';
+                booking.holdExpiresAt = null;
+                booking.updatedAt = nowIso;
+              }
             } else {
               okCap = false;
             }
@@ -5326,6 +5637,12 @@ export class MockBackend {
             if (ev) {
               ev.totalAllocated = Math.max(0, ev.totalAllocated - rel);
               ev.updatedAt = nowIso;
+            }
+          } else if (booking.targetKind === 'class' && booking.classSessionId) {
+            const cs = this.db.classSessions.find((s) => s.id === booking.classSessionId);
+            if (cs) {
+              cs.spotsAllocated = Math.max(0, cs.spotsAllocated - 1);
+              cs.updatedAt = nowIso;
             }
           }
           this.reverseHeldDiscountRedemptions(booking.id, nowIso);

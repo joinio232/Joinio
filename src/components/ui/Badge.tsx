@@ -130,3 +130,11 @@ const offlineFeeTones: Record<OfflineFeeStatus, Tone> = {
 export function OfflineFeeStatusBadge({ status }: { status: OfflineFeeStatus }) {
   return <Badge tone={offlineFeeTones[status]}>{OFFLINE_FEE_STATUS_LABELS[status]}</Badge>;
 }
+
+export function DemoBadge({ className }: { className?: string }) {
+  return (
+    <Badge tone="info" className={cx('font-semibold tracking-wide uppercase', className)}>
+      DEMO
+    </Badge>
+  );
+}

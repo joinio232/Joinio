@@ -336,6 +336,8 @@ function ClassDetailBody({
   const [dropInDollars, setDropInDollars] = useState(
     series && series.dropInPriceCents > 0 ? (series.dropInPriceCents / 100).toFixed(2) : '',
   );
+  const [acceptsStripe, setAcceptsStripe] = useState(series?.acceptsStripe ?? false);
+  const [acceptsManualPayment, setAcceptsManualPayment] = useState(series?.acceptsManualPayment ?? true);
   const [policySummary, setPolicySummary] = useState(series?.cancellationPolicySummary ?? '');
   const [isRecurring, setIsRecurring] = useState(series?.isRecurring ?? true);
   const [frequency, setFrequency] = useState<RecurrenceFrequency>(series?.recurrenceFrequency ?? 'weekly');
@@ -425,6 +427,8 @@ function ClassDetailBody({
         seriesEndsOn: seriesEndsOn.trim() || null,
         dropInPriceCents,
         currency: 'AUD',
+        acceptsStripe,
+        acceptsManualPayment,
         cancellationPolicySummary: policySummary,
       };
 
@@ -632,7 +636,7 @@ function ClassDetailBody({
               onChange={seriesReadOnly ? () => {} : setCoverUrl}
               hint="Wide banner photo shown for this class. PNG or JPG, up to 5 MB."
             >
-              <div className="h-32 w-full max-w-sm overflow-hidden rounded-2xl border border-line bg-[var(--host-soft)]">
+              <div className="aspect-[16/10] w-full max-w-sm overflow-hidden rounded-2xl border border-line bg-[var(--host-soft)]">
                 {coverUrl ? (
                   <img src={coverUrl} alt="" className="size-full object-cover" />
                 ) : (
@@ -802,6 +806,35 @@ function ClassDetailBody({
                 </div>
               )}
             </div>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Accepted payment methods"
+            description="Choose how participants can settle paid single-session drop-ins. Confirmed Event fees do not apply to class bookings."
+          />
+          <div className="flex flex-col gap-3 p-5 sm:p-6">
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
+              <input
+                type="checkbox"
+                checked={acceptsStripe}
+                disabled={seriesReadOnly}
+                onChange={(e) => setAcceptsStripe(e.target.checked)}
+                className="size-4 accent-ink"
+              />
+              Accept Card payments via Stripe Standard Connect (DEMO test mode)
+            </label>
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
+              <input
+                type="checkbox"
+                checked={acceptsManualPayment}
+                disabled={seriesReadOnly}
+                onChange={(e) => setAcceptsManualPayment(e.target.checked)}
+                className="size-4 accent-ink"
+              />
+              Accept Cash / PayID manual confirmation (configured in Payments)
+            </label>
           </div>
         </Card>
 

@@ -137,6 +137,15 @@ export function useMyBookings() {
   });
 }
 
+export function useMyTransactions() {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['my-transactions', user?.id],
+    queryFn: () => api.listMyTransactions(),
+    enabled: !!user,
+  });
+}
+
 export function useMyBooking(bookingId: string | undefined) {
   const { user } = useAuth();
   return useQuery({

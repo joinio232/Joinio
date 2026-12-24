@@ -286,6 +286,8 @@ export interface ClassSeries {
   /** Module 3/4 flag indicating whether existing eligible class passes can be redeemed. */
   acceptsClassPass: boolean;
   creditsRequired: number | null;
+  acceptsStripe?: boolean;
+  acceptsManualPayment?: boolean;
   /** Host-configurable late-cancel cutoff in minutes before session start; null = not configured. */
   lateCancelCutoffMinutes: number | null;
   /** When true and lateCancelCutoffMinutes is set, cancellations inside the cutoff forfeit credits. */
@@ -1071,6 +1073,11 @@ export interface PublicClassSeriesDetailView {
   currency: string;
   acceptsClassPass: boolean;
   creditsRequired: number | null;
+  acceptsStripe: boolean;
+  acceptsManualPayment: boolean;
+  stripeReady: boolean;
+  cashEnabled: boolean;
+  payidEnabled: boolean;
   lateCancelCutoffMinutes: number | null;
   lateCancelForfeitsCredit: boolean;
   cancellationPolicySummary: string;
@@ -1143,6 +1150,50 @@ export interface BookingItemView {
   linePlatformFeeCents?: number;
 }
 
+export interface MyRefundSummary {
+  id: ID;
+  refundMethod: RefundMethod;
+  status: RefundStatus;
+  amountCents: number;
+  currency: string;
+  reason: RefundReason;
+  reasonDetail: string | null;
+  stripeRefundId: string | null;
+  failureReason: string | null;
+  processedAt: ISODate | null;
+  createdAt: ISODate;
+  isSimulatedDemo: boolean;
+}
+
+export interface MyPaymentTransactionView {
+  id: ID;
+  bookingId: ID | null;
+  bookingReference: string | null;
+  bookingStatus: BookingStatus | null;
+  targetKind: BookingTargetKind | null;
+  activityTitle: string;
+  host: HostSummary;
+  method: PaymentMethod;
+  status: PaymentStatus;
+  currency: string;
+  grossSubtotalCents: number;
+  hostDiscountCents: number;
+  platformDiscountCents: number;
+  amountDueCents: number;
+  amountCapturedCents: number;
+  platformFeeCents: number;
+  stripePaymentIntentId: string | null;
+  stripeCheckoutSessionId: string | null;
+  stripeChargeId: string | null;
+  failureReason: string | null;
+  confirmedAt: ISODate | null;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+  isSimulatedDemo: boolean;
+  refundedCents: number;
+  refunds: MyRefundSummary[];
+}
+
 export interface BookingDetailView {
   id: ID;
   bookingReference: string;
@@ -1154,6 +1205,8 @@ export interface BookingDetailView {
   paymentStatus: BookingPaymentStatus;
   paymentId?: ID | null;
   paymentMethod?: PaymentMethod | null;
+  paymentFailureReason?: string | null;
+  paymentConfirmedAt?: ISODate | null;
   stripeCheckoutSessionId?: string | null;
   stripePaymentIntentId?: string | null;
   subtotalCents?: number;
@@ -1162,6 +1215,8 @@ export interface BookingDetailView {
   platformFeeCents?: number;
   discountCode?: string | null;
   feeDisclosure?: string;
+  refundedCents?: number;
+  refunds?: MyRefundSummary[];
   totalCents: number;
   currency: string;
   usesClassPass: boolean;

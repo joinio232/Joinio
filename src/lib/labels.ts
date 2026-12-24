@@ -141,13 +141,13 @@ export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
 };
 
 export const BOOKING_PAYMENT_STATUS_LABELS: Record<BookingPaymentStatus, string> = {
-  not_required: 'No payment required',
-  pending: 'Payment pending',
-  awaiting_manual_confirmation: 'Awaiting manual confirmation',
+  not_required: 'Not required',
+  pending: 'Unpaid',
+  awaiting_manual_confirmation: 'Awaiting manual receipt',
   succeeded: 'Paid',
-  failed: 'Payment failed',
-  expired: 'Payment expired',
-  cancelled: 'Payment cancelled',
+  failed: 'Declined',
+  expired: 'Expired',
+  cancelled: 'Cancelled',
 };
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {

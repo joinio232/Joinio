@@ -1,18 +1,20 @@
 import { useMutation } from '@tanstack/react-query';
 import { ArrowLeft, CalendarDays, CheckCircle2, Clock, MapPin, Repeat, UserRound } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useAuth } from '../../auth/AuthProvider';
 import { PublicHeader } from '../../components/layout/PublicHeader';
+import { PaymentMethodSelector } from '../../components/PaymentMethodSelector';
 import { ErrorState } from '../../components/StateViews';
 import { HostMark } from '../../components/ui/Avatar';
 import { Badge } from '../../components/ui/Badge';
 import { Button, ButtonLink } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
+import { CoverMedia } from '../../components/ui/CoverMedia';
 import { FormError } from '../../components/ui/Field';
 import { Skeleton } from '../../components/ui/Spinner';
 import { useToast } from '../../components/ui/Toast';
-import { api, errorMessage, type PublicClassSessionView } from '../../lib/backend';
+import { api, errorMessage, type PaymentMethod, type PublicClassSessionView } from '../../lib/backend';
 import { cx } from '../../lib/cx';
 import { durationLabel, initials } from '../../lib/format';
 import { hostVars } from '../../lib/hostColors';
@@ -48,8 +50,23 @@ export default function ClassDetailPublic() {
   const [selectedId, setSelectedId] = useState<string>(preselectedSession);
   /** '' = drop-in / free, otherwise participant class pass ID. */
   const [selectedPassId, setSelectedPassId] = useState<string>('');
+  const [selectedMethod, setSelectedMethod] = useState<PaymentMethod | null>(null);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const idempotencyRef = useRef<{ signature: string; key: string } | null>(null);
+
+  const availableMethods = useMemo<PaymentMethod[]>(() => {
+    if (!series) return [];
+    const list: PaymentMethod[] = [];
+    if (series.acceptsStripe && series.stripeReady) list.push('stripe_card');
+    if (series.acceptsManualPayment && series.cashEnabled) list.push('cash');
+    if (series.acceptsManualPayment && series.payidEnabled) list.push('payid');
+    return list;
+  }, [series]);
+
+  const effectiveMethod: PaymentMethod | undefined =
+    selectedMethod && availableMethods.includes(selectedMethod)
+      ? selectedMethod
+      : availableMethods[0];
 
   useEffect(() => {
     if (query.data) document.title = `${query.data.title} · Joinio`;
@@ -84,7 +101,8 @@ export default function ClassDetailPublic() {
         : activeSession.priceCents === 0
           ? 'free'
           : 'drop_in';
-      const sig = `${activeSession.id}:${settlement}:${activePass?.id ?? ''}`;
+      const methodToUse = settlement === 'drop_in' && activeSession.priceCents > 0 ? effectiveMethod : undefined;
+      const sig = `${activeSession.id}:${settlement}:${activePass?.id ?? ''}:${methodToUse ?? 'none'}`;
       if (!idempotencyRef.current || idempotencyRef.current.signature !== sig) {
         idempotencyRef.current = { signature: sig, key: `cls_${crypto.randomUUID()}` };
       }
@@ -92,6 +110,7 @@ export default function ClassDetailPublic() {
         classSessionId: activeSession.id,
         settlement,
         ...(activePass ? { classPassId: activePass.id } : {}),
+        ...(methodToUse ? { paymentMethod: methodToUse } : {}),
         idempotencyKey: idempotencyRef.current.key,
       });
     },
@@ -101,7 +120,11 @@ export default function ClassDetailPublic() {
       toast.success(
         booking.status === 'confirmed'
           ? `Class spot confirmed (${booking.bookingReference}).`
-          : `Class spot reserved (${booking.bookingReference}) — pending payment.`,
+          : booking.status === 'awaiting_manual_confirmation'
+            ? `Class spot reserved (${booking.bookingReference}). Follow the payment instructions.`
+            : booking.paymentMethod === 'stripe_card'
+              ? `Reservation created (${booking.bookingReference}). Complete DEMO payment to confirm.`
+              : `Class spot reserved (${booking.bookingReference}) — awaiting payment.`,
       );
       navigate(`/bookings/${booking.id}`, { replace: false });
     },
@@ -148,33 +171,36 @@ export default function ClassDetailPublic() {
             {/* Left: Class overview + recurring schedule + sessions */}
             <div className="flex min-w-0 flex-col gap-6">
               <div className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
-                <div className="relative h-56 overflow-hidden bg-[var(--host-soft)] sm:h-72">
-                  {series.coverUrl ? (
-                    <img src={series.coverUrl} alt="" className="size-full object-cover" />
-                  ) : (
+                <CoverMedia
+                  src={series.coverUrl}
+                  alt={series.title}
+                  bgClass="bg-[var(--host-soft)]"
+                  fallback={
                     <span
                       aria-hidden="true"
                       className="grid size-full place-items-center font-display text-7xl font-bold text-[var(--host)]/25"
                     >
                       {initials(series.title)}
                     </span>
-                  )}
-                  <div className="absolute top-4 left-4 flex flex-wrap gap-2">
-                    <Badge tone="ink">Class</Badge>
-                    <Badge tone="neutral">{series.category.name}</Badge>
-                    {series.isRecurring && series.recurrenceFrequency && (
-                      <Badge tone="outline" className="bg-surface/90">
-                        <Repeat className="size-3" aria-hidden="true" />
-                        {RECURRENCE_FREQUENCY_LABELS[series.recurrenceFrequency]}
-                      </Badge>
-                    )}
-                    {series.acceptsClassPass && series.creditsRequired && (
-                      <Badge tone="success">
-                        Pass accepted · {series.creditsRequired} {series.creditsRequired === 1 ? 'credit' : 'credits'}
-                      </Badge>
-                    )}
-                  </div>
-                </div>
+                  }
+                  badges={
+                    <>
+                      <Badge tone="ink" className="shadow-xs">Class</Badge>
+                      <Badge tone="neutral" className="bg-surface/95 text-ink shadow-xs backdrop-blur-xs">{series.category.name}</Badge>
+                      {series.isRecurring && series.recurrenceFrequency && (
+                        <Badge tone="outline" className="bg-surface/95 shadow-xs backdrop-blur-xs">
+                          <Repeat className="size-3" aria-hidden="true" />
+                          {RECURRENCE_FREQUENCY_LABELS[series.recurrenceFrequency]}
+                        </Badge>
+                      )}
+                      {series.acceptsClassPass && series.creditsRequired && (
+                        <Badge tone="success" className="shadow-xs">
+                          Pass accepted · {series.creditsRequired} {series.creditsRequired === 1 ? 'credit' : 'credits'}
+                        </Badge>
+                      )}
+                    </>
+                  }
+                />
 
                 <div className="p-5 sm:p-7">
                   <Link
@@ -405,7 +431,7 @@ export default function ClassDetailPublic() {
                                     }}
                                   />
                                   <span className="font-medium text-ink">
-                                    {activeSession.priceCents === 0 ? 'Free spot' : 'Drop-in (pending payment)'}
+                                    {activeSession.priceCents === 0 ? 'Free spot' : 'Single session drop-in'}
                                   </span>
                                 </span>
                                 <span className="font-semibold text-ink">
@@ -455,10 +481,21 @@ export default function ClassDetailPublic() {
                           )}
 
                           {!usingClassPass && activeSession.priceCents > 0 && canBookSelected && (
-                            <p className="rounded-xl bg-warn-soft px-3 py-2 text-xs text-warn">
-                              Payment processing (Stripe / Cash / PayID) arrives in Module 4. Reserving holds 1 spot with status{' '}
-                              <strong>Pending payment</strong> (no payment is charged now).
-                            </p>
+                            <div className="flex flex-col gap-3 border-t border-line pt-4">
+                              <PaymentMethodSelector
+                                availableMethods={availableMethods}
+                                value={effectiveMethod}
+                                onChange={setSelectedMethod}
+                                emptyMessage="Online and manual payment methods are not enabled for this class yet. Confirming holds 1 spot with status Pending payment."
+                              />
+                              {availableMethods.length > 0 && (
+                                <p className="rounded-xl bg-paper px-3 py-2 text-[11px] leading-relaxed text-ink-3">
+                                  {effectiveMethod === 'stripe_card'
+                                    ? 'Simulated DEMO Stripe checkout opens after reservation. No real card details are collected or charged, and no Joinio Event ticket fee applies to class bookings.'
+                                    : 'Instructions appear after booking and your spot stays awaiting manual confirmation until the host marks payment received.'}
+                                </p>
+                              )}
+                            </div>
                           )}
                           {usingClassPass && activePass && canBookSelected && (
                             <p className="rounded-xl bg-success-soft px-3 py-2 text-xs text-success">
@@ -487,7 +524,13 @@ export default function ClassDetailPublic() {
                                       ? `Book with pass (${activePass.creditsRequired} ${activePass.creditsRequired === 1 ? 'credit' : 'credits'})`
                                       : activeSession.priceCents === 0
                                         ? 'Book free spot'
-                                        : 'Reserve spot · pending payment'}
+                                        : effectiveMethod === 'stripe_card'
+                                          ? 'Book & pay with Card (DEMO)'
+                                          : effectiveMethod === 'cash'
+                                            ? 'Book & pay by Cash'
+                                            : effectiveMethod === 'payid'
+                                              ? 'Book & pay by PayID'
+                                              : 'Reserve spot · pending payment'}
                           </Button>
                         </>
                       )}

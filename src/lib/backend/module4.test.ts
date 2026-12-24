@@ -586,3 +586,135 @@ describe('Module 4 — Database migration v9 -> v10', () => {
     expect(migratedDb.payments).toEqual([]);
   });
 });
+
+describe('Module 4 — Paid class drop-in checkout, declined card retry & participant transaction history', () => {
+  it('supports Card (DEMO), Cash and PayID on paid class drop-ins without inventing class fees, plus decline retry & transaction history', async () => {
+    const wheelSeries = await api.getPublicClassSeries('cls_c_wheel');
+    expect(wheelSeries.stripeReady).toBe(true);
+    expect(wheelSeries.cashEnabled).toBe(true);
+    expect(wheelSeries.payidEnabled).toBe(true);
+    const sessions = wheelSeries.upcomingSessions.filter((s) => s.status === 'scheduled' && !s.isPast);
+    const sessionStripe = sessions[0];
+    const sessionManual = sessions[1];
+
+    // 1. Card (DEMO) booking -> initiated PaymentRecord with $0 Event fee
+    await signInAs('priya@example.com');
+    const stripeBooking = await api.createClassBooking({
+      classSessionId: sessionStripe.id,
+      settlement: 'drop_in',
+      paymentMethod: 'stripe_card',
+      idempotencyKey: 'cls-stripe-1',
+    });
+    expect(stripeBooking.status).toBe('pending_payment');
+    expect(stripeBooking.paymentStatus).toBe('pending');
+    expect(stripeBooking.paymentMethod).toBe('stripe_card');
+    expect(stripeBooking.platformFeeCents).toBe(0);
+    expect(stripeBooking.stripePaymentIntentId).toMatch(/^pi_test_/);
+
+    // 2. Simulate declined card webhook -> stays pending_payment, records decline reason, exposes retry
+    await postSignedWebhook({
+      id: 'evt_test_cls_fail_1',
+      type: 'payment_intent.payment_failed',
+      livemode: false,
+      data: { object: { id: stripeBooking.stripePaymentIntentId, failure_message: 'Insufficient funds (test).' } },
+    });
+    const declined = await api.getMyBooking(stripeBooking.id);
+    expect(declined.status).toBe('pending_payment');
+    expect(declined.paymentStatus).toBe('failed');
+    expect(declined.paymentFailureReason).toBe('Insufficient funds (test).');
+
+    // Retry resets attempt with fresh synthetic test IDs (still 1 PaymentRecord)
+    const retried = await api.retryStripeDemoCheckout(stripeBooking.id);
+    expect(retried.status).toBe('pending_payment');
+    expect(retried.paymentStatus).toBe('pending');
+    expect(retried.paymentFailureReason).toBeNull();
+    expect(retried.stripePaymentIntentId).not.toBe(stripeBooking.stripePaymentIntentId);
+    expect(readDb().payments.filter((p) => p.bookingId === stripeBooking.id)).toHaveLength(1);
+
+    // Complete retried checkout cleanly
+    await postSignedWebhook({
+      id: 'evt_test_cls_ok_1',
+      type: 'checkout.session.completed',
+      livemode: false,
+      data: {
+        object: {
+          id: retried.stripeCheckoutSessionId,
+          payment_intent: retried.stripePaymentIntentId,
+          amount_total: retried.totalCents,
+          latest_charge: 'ch_test_cls_001',
+        },
+      },
+    });
+    const paidClass = await api.getMyBooking(stripeBooking.id);
+    expect(paidClass.status).toBe('confirmed');
+    expect(paidClass.paymentStatus).toBe('succeeded');
+
+    // 3. PayID manual class drop-in + host manual confirmation (accrues $0 offline Event fee)
+    const payidBooking = await api.createClassBooking({
+      classSessionId: sessionManual.id,
+      settlement: 'drop_in',
+      paymentMethod: 'payid',
+    });
+    expect(payidBooking.status).toBe('awaiting_manual_confirmation');
+    expect(payidBooking.paymentStatus).toBe('awaiting_manual_confirmation');
+
+    const instr = await api.getBookingManualPaymentInstructions(payidBooking.id);
+    expect(instr.method).toBe('payid');
+    expect(instr.payidIdentifier).toBe('pay@clayandco.example');
+
+    // Host sees class title in Payments and confirms manual payment + issues Stripe refund on stripeBooking
+    await signInAs('ines@example.com');
+    const hostPayments = await api.listHostPayments(CLAY);
+    const hostPayidRow = hostPayments.find((p) => p.id === payidBooking.paymentId)!;
+    expect(hostPayidRow.eventTitle).toBe('Wheel Throwing: Weekly Studio');
+    await api.confirmManualPayment(CLAY, payidBooking.paymentId!, 'PayID class receipt');
+    expect(readDb().offlinePlatformFeeRecords.filter((f) => f.paymentId === payidBooking.paymentId)).toHaveLength(0);
+
+    const stripeRefund = await api.requestRefund(CLAY, {
+      paymentId: stripeBooking.paymentId!,
+      amountCents: 2000,
+      reason: 'goodwill',
+    });
+    await postSignedWebhook({
+      id: 'evt_test_cls_ref_1',
+      type: 'refund.updated',
+      livemode: false,
+      data: { object: { id: stripeRefund.stripeRefundId, status: 'succeeded' } },
+    });
+
+    // 4. Participant transaction history shows both transactions, DEMO flag on Stripe, and refund summary
+    await signInAs('priya@example.com');
+    const txs = await api.listMyTransactions();
+    expect(txs).toHaveLength(2);
+    const txStripe = txs.find((t) => t.id === stripeBooking.paymentId)!;
+    const txPayid = txs.find((t) => t.id === payidBooking.paymentId)!;
+    expect(txStripe.isSimulatedDemo).toBe(true);
+    expect(txStripe.activityTitle).toBe('Wheel Throwing: Weekly Studio');
+    expect(txStripe.refundedCents).toBe(2000);
+    expect(txStripe.refunds[0]).toMatchObject({ status: 'succeeded', amountCents: 2000, isSimulatedDemo: true });
+    expect(txPayid.isSimulatedDemo).toBe(false);
+    expect(txPayid.status).toBe('succeeded');
+
+    // Isolation check: another participant cannot see Priya's transactions or retry her checkout
+    await signInAs('jordan@example.com');
+    expect(await api.listMyTransactions()).toEqual([]);
+    await expectCode(api.retryStripeDemoCheckout(stripeBooking.id), 'not_found');
+
+    // 5. Expired Stripe class checkout releases session spot cleanly
+    const expSession = sessions[2];
+    const expBooking = await api.createClassBooking({
+      classSessionId: expSession.id,
+      settlement: 'drop_in',
+      paymentMethod: 'stripe_card',
+    });
+    expect(readDb().classSessions.find((s) => s.id === expSession.id)!.spotsAllocated).toBe(1);
+    await postSignedWebhook({
+      id: 'evt_test_cls_exp_1',
+      type: 'checkout.session.expired',
+      livemode: false,
+      data: { object: { id: expBooking.stripeCheckoutSessionId } },
+    });
+    expect((await api.getMyBooking(expBooking.id)).status).toBe('expired');
+    expect(readDb().classSessions.find((s) => s.id === expSession.id)!.spotsAllocated).toBe(0);
+  });
+});

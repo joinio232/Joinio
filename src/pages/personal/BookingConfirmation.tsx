@@ -4,7 +4,13 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ErrorState } from '../../components/StateViews';
 import { HostMark } from '../../components/ui/Avatar';
-import { Badge, BookingStatusBadge, PaymentStatusBadge } from '../../components/ui/Badge';
+import {
+  Badge,
+  BookingStatusBadge,
+  DemoBadge,
+  PaymentStatusBadge,
+  RefundStatusBadge,
+} from '../../components/ui/Badge';
 import { Button, ButtonLink } from '../../components/ui/Button';
 import { Card, CardHeader, Page } from '../../components/ui/Card';
 import { Dialog } from '../../components/ui/Dialog';
@@ -14,7 +20,7 @@ import { useToast } from '../../components/ui/Toast';
 import { api, errorMessage } from '../../lib/backend';
 import { durationLabel } from '../../lib/format';
 import { hostVars } from '../../lib/hostColors';
-import { PAYMENT_METHOD_LABELS } from '../../lib/labels';
+import { PAYMENT_METHOD_LABELS, REFUND_REASON_LABELS } from '../../lib/labels';
 import { useBookingManualInstructions, useMyBooking, useRefreshAll } from '../../lib/queries';
 import { formatDayInZone, formatMoneyCents, formatTimeInZone, getZoneShortName } from '../../lib/timezone';
 
@@ -94,10 +100,19 @@ export default function BookingConfirmation() {
     onSuccess: (_res, outcome) => {
       refreshAll();
       if (outcome === 'succeeded') {
-        toast.success('Simulated Stripe webhook confirmed payment.');
+        toast.success('Simulated Stripe payment confirmed (DEMO).');
       } else {
-        toast.info('Simulated Stripe payment decline recorded.');
+        toast.info('Simulated card decline recorded (DEMO).');
       }
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+
+  const retryCheckout = useMutation({
+    mutationFn: () => api.retryStripeDemoCheckout(bookingId),
+    onSuccess: () => {
+      refreshAll();
+      toast.info('New simulated DEMO checkout session ready.');
     },
     onError: (err) => toast.error(errorMessage(err)),
   });
@@ -142,9 +157,11 @@ export default function BookingConfirmation() {
                     </>
                   ) : booking.status === 'pending_payment' ? (
                     <>
-                      <Clock className="size-4 text-warn" aria-hidden="true" />
+                      <Clock className={booking.paymentStatus === 'failed' ? 'size-4 text-danger' : 'size-4 text-warn'} aria-hidden="true" />
                       {booking.paymentMethod === 'stripe_card'
-                        ? 'Complete your test-mode Stripe checkout below to confirm this booking.'
+                        ? booking.paymentStatus === 'failed'
+                          ? 'Card payment declined in DEMO checkout — retry or cancel below.'
+                          : 'Complete your simulated DEMO Stripe checkout below to confirm this booking.'
                         : 'Your reservation is held and awaiting payment.'}
                     </>
                   ) : booking.status === 'awaiting_manual_confirmation' ? (
@@ -189,39 +206,68 @@ export default function BookingConfirmation() {
               {booking.paymentMethod && (
                 <div>
                   <dt className="text-xs font-semibold tracking-wide text-ink-3 uppercase">Method</dt>
-                  <dd className="mt-1.5">
+                  <dd className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     <Badge tone="outline">{PAYMENT_METHOD_LABELS[booking.paymentMethod]}</Badge>
+                    {booking.paymentMethod === 'stripe_card' && <DemoBadge />}
                   </dd>
                 </div>
               )}
             </dl>
 
             {booking.status === 'pending_payment' && booking.paymentMethod === 'stripe_card' && booking.stripePaymentIntentId && (
-              <div role="status" className="flex flex-col gap-3 border-b border-info/25 bg-info-soft px-5 py-4 text-sm text-info sm:px-7">
-                <p>
-                  <strong>Demo Stripe test-mode checkout:</strong> No real card charge occurs in local MockBackend mode. Trigger a signed test webhook event below to test confirmation or decline handling.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <Button size="sm" loading={simulateCheckout.isPending} onClick={() => simulateCheckout.mutate('succeeded')}>
-                    <CreditCard className="size-3.5" aria-hidden="true" />
-                    Simulate Stripe payment succeeded
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-danger hover:bg-danger-soft"
-                    loading={simulateCheckout.isPending}
-                    onClick={() => simulateCheckout.mutate('failed')}
-                  >
-                    Simulate card declined
-                  </Button>
+              booking.paymentStatus === 'failed' ? (
+                <div role="status" className="flex flex-col gap-3 border-b border-danger/25 bg-danger-soft px-5 py-4 text-sm text-danger sm:px-7">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <DemoBadge />
+                    <strong>Simulated card payment declined</strong>
+                  </div>
+                  <p className="text-xs text-ink-2">
+                    Reason: <strong>{booking.paymentFailureReason || 'Simulated test card declined.'}</strong> Booking status remains{' '}
+                    <strong>Pending payment</strong> while your spot is held. No real card details are stored or charged.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" loading={retryCheckout.isPending} onClick={() => retryCheckout.mutate()}>
+                      <CreditCard className="size-3.5" aria-hidden="true" />
+                      Retry DEMO card checkout
+                    </Button>
+                    {booking.canCancel && (
+                      <Button size="sm" variant="ghost" className="text-danger hover:bg-danger-soft" onClick={() => setCancelOpen(true)}>
+                        Cancel booking
+                      </Button>
+                    )}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div role="status" className="flex flex-col gap-3 border-b border-info/25 bg-info-soft px-5 py-4 text-sm text-info sm:px-7">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <DemoBadge />
+                    <strong>Simulated Stripe test-mode checkout</strong>
+                  </div>
+                  <p className="text-xs leading-relaxed text-ink-2">
+                    Simulated gateway only: no real card numbers are collected, stored, or charged. Trigger a signed test webhook event below to test payment confirmation or card decline handling.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" loading={simulateCheckout.isPending} onClick={() => simulateCheckout.mutate('succeeded')}>
+                      <CreditCard className="size-3.5" aria-hidden="true" />
+                      Simulate payment succeeded (DEMO)
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-danger hover:bg-danger-soft"
+                      loading={simulateCheckout.isPending}
+                      onClick={() => simulateCheckout.mutate('failed')}
+                    >
+                      Simulate card declined (DEMO)
+                    </Button>
+                  </div>
+                </div>
+              )
             )}
 
             {booking.status === 'pending_payment' && booking.paymentMethod !== 'stripe_card' && (
               <div role="status" className="border-b border-warn/25 bg-warn-soft px-5 py-3.5 text-sm text-warn sm:px-7">
-                <strong>No payment has been charged yet.</strong> Your capacity is reserved while payment remains pending.
+                <strong>No payment method selected.</strong> This reservation is holding your spot without a linked Card, Cash, or PayID checkout. Cancel and rebook to choose a payment method.
               </div>
             )}
 
@@ -377,6 +423,66 @@ export default function BookingConfirmation() {
               </div>
             </div>
           </Card>
+
+          {(booking.paymentId || (booking.refunds && booking.refunds.length > 0)) && (
+            <Card>
+              <CardHeader
+                title="Payment & refund activity"
+                description="Live snapshot of payment and refund records linked to this booking."
+              />
+              <div className="flex flex-col gap-3 p-5 text-sm sm:p-6">
+                {booking.paymentId && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-paper px-4 py-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-ink">
+                          {booking.paymentMethod ? PAYMENT_METHOD_LABELS[booking.paymentMethod] : 'Payment'}
+                        </span>
+                        {booking.paymentMethod === 'stripe_card' && <DemoBadge className="h-5 px-2 text-[10px]" />}
+                        <PaymentStatusBadge status={booking.paymentStatus} />
+                      </div>
+                      <p className="mt-1 text-xs text-ink-3">
+                        {booking.stripePaymentIntentId ? `${booking.stripePaymentIntentId} · ` : ''}
+                        {booking.paymentConfirmedAt
+                          ? `Confirmed ${formatDayInZone(booking.paymentConfirmedAt, booking.timezone)} at ${formatTimeInZone(booking.paymentConfirmedAt, booking.timezone)}`
+                          : booking.paymentFailureReason
+                            ? booking.paymentFailureReason
+                            : 'Awaiting completion'}
+                      </p>
+                    </div>
+                    <span className="font-semibold text-ink tabular-nums">
+                      {formatMoneyCents(booking.totalCents, booking.currency)}
+                    </span>
+                  </div>
+                )}
+
+                {booking.refunds && booking.refunds.length > 0 && (
+                  <ul className="flex flex-col gap-2">
+                    {booking.refunds.map((rf) => (
+                      <li key={rf.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line px-4 py-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <RefundStatusBadge status={rf.status} />
+                            {rf.isSimulatedDemo && <DemoBadge className="h-5 px-2 text-[10px]" />}
+                            <span className="text-xs font-medium text-ink-2">{REFUND_REASON_LABELS[rf.reason]}</span>
+                          </div>
+                          {(rf.stripeRefundId || rf.failureReason) && (
+                            <p className="mt-1 text-xs text-ink-3">
+                              {rf.stripeRefundId ? `${rf.stripeRefundId} ` : ''}
+                              {rf.failureReason ? `· ${rf.failureReason}` : ''}
+                            </p>
+                          )}
+                        </div>
+                        <span className="font-semibold text-ink tabular-nums">
+                          {formatMoneyCents(rf.amountCents, rf.currency)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </Card>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <ButtonLink to="/explore" variant="secondary">

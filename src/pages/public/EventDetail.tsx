@@ -1,14 +1,16 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Banknote, CalendarDays, Clock, CreditCard, MapPin, Minus, Plus, Tag, Ticket, UserRound } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Clock, MapPin, Minus, Plus, Tag, Ticket, UserRound } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useAuth } from '../../auth/AuthProvider';
 import { PublicHeader } from '../../components/layout/PublicHeader';
+import { PaymentMethodSelector } from '../../components/PaymentMethodSelector';
 import { ErrorState } from '../../components/StateViews';
 import { HostMark } from '../../components/ui/Avatar';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
+import { CoverMedia } from '../../components/ui/CoverMedia';
 import { FormError, TextField } from '../../components/ui/Field';
 import { Skeleton } from '../../components/ui/Spinner';
 import { useToast } from '../../components/ui/Toast';
@@ -220,23 +222,26 @@ export default function EventDetail() {
             {/* Left column: Hero + details */}
             <div className="flex min-w-0 flex-col gap-6">
               <div className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
-                <div className="relative h-60 overflow-hidden bg-[var(--host-soft)] sm:h-80">
-                  {ev.coverUrl ? (
-                    <img src={ev.coverUrl} alt="" className="size-full object-cover" />
-                  ) : (
+                <CoverMedia
+                  src={ev.coverUrl}
+                  alt={ev.title}
+                  bgClass="bg-[var(--host-soft)]"
+                  fallback={
                     <span
                       aria-hidden="true"
                       className="grid size-full place-items-center font-display text-7xl font-bold text-[var(--host)]/25"
                     >
                       {initials(ev.title)}
                     </span>
-                  )}
-                  <div className="absolute top-4 left-4 flex flex-wrap gap-2">
-                    <Badge tone="ink">Event</Badge>
-                    <Badge tone="neutral">{ev.category.name}</Badge>
-                    {ev.isSoldOut && <Badge tone="danger">Sold out</Badge>}
-                  </div>
-                </div>
+                  }
+                  badges={
+                    <>
+                      <Badge tone="ink" className="shadow-xs">Event</Badge>
+                      <Badge tone="neutral" className="bg-surface/95 text-ink shadow-xs backdrop-blur-xs">{ev.category.name}</Badge>
+                      {ev.isSoldOut && <Badge tone="danger" className="shadow-xs">Sold out</Badge>}
+                    </>
+                  }
+                />
 
                 <div className="p-5 sm:p-7">
                   <Link
@@ -445,56 +450,12 @@ export default function EventDetail() {
                       </div>
 
                       {displayTotalCents > 0 && (
-                        <fieldset className="flex flex-col gap-2">
-                          <legend className="text-sm font-medium text-ink">Payment method</legend>
-                          {availableMethods.length === 0 ? (
-                            <p className="rounded-xl bg-warn-soft px-3 py-2 text-xs text-warn">
-                              Online and manual payment methods are not yet enabled for this event. Confirming reserves your tickets as <strong>Pending payment</strong>.
-                            </p>
-                          ) : (
-                            <div className="flex flex-col gap-2">
-                              {availableMethods.includes('stripe_card') && (
-                                <label className={cx('flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm', effectiveMethod === 'stripe_card' ? 'border-[var(--host)] bg-[var(--host-soft)]/50' : 'border-line')}>
-                                  <input
-                                    type="radio"
-                                    name="paymentMethod"
-                                    checked={effectiveMethod === 'stripe_card'}
-                                    onChange={() => setSelectedMethod('stripe_card')}
-                                    className="accent-ink"
-                                  />
-                                  <CreditCard className="size-4 text-ink-2" aria-hidden="true" />
-                                  <span className="font-medium text-ink">Card (Stripe test mode)</span>
-                                </label>
-                              )}
-                              {availableMethods.includes('cash') && (
-                                <label className={cx('flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm', effectiveMethod === 'cash' ? 'border-[var(--host)] bg-[var(--host-soft)]/50' : 'border-line')}>
-                                  <input
-                                    type="radio"
-                                    name="paymentMethod"
-                                    checked={effectiveMethod === 'cash'}
-                                    onChange={() => setSelectedMethod('cash')}
-                                    className="accent-ink"
-                                  />
-                                  <Banknote className="size-4 text-ink-2" aria-hidden="true" />
-                                  <span className="font-medium text-ink">Cash (manual confirmation)</span>
-                                </label>
-                              )}
-                              {availableMethods.includes('payid') && (
-                                <label className={cx('flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm', effectiveMethod === 'payid' ? 'border-[var(--host)] bg-[var(--host-soft)]/50' : 'border-line')}>
-                                  <input
-                                    type="radio"
-                                    name="paymentMethod"
-                                    checked={effectiveMethod === 'payid'}
-                                    onChange={() => setSelectedMethod('payid')}
-                                    className="accent-ink"
-                                  />
-                                  <Banknote className="size-4 text-ink-2" aria-hidden="true" />
-                                  <span className="font-medium text-ink">PayID (manual confirmation)</span>
-                                </label>
-                              )}
-                            </div>
-                          )}
-                        </fieldset>
+                        <PaymentMethodSelector
+                          availableMethods={availableMethods}
+                          value={effectiveMethod}
+                          onChange={setSelectedMethod}
+                          emptyMessage="Online and manual payment methods are not yet enabled for this event. Confirming reserves your tickets as Pending payment."
+                        />
                       )}
                     </div>
                   )}
@@ -568,7 +529,7 @@ export default function EventDetail() {
                         : displayTotalCents === 0
                           ? `Confirm free booking (${totalQty})`
                           : effectiveMethod === 'stripe_card'
-                            ? 'Book & pay with Stripe (test mode)'
+                            ? 'Book & pay with Card (DEMO)'
                             : effectiveMethod === 'cash'
                               ? 'Book & pay by Cash'
                               : effectiveMethod === 'payid'

@@ -1,19 +1,28 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Compass, HeartOff, Plus, Ticket } from 'lucide-react';
+import { ArrowRight, Compass, HeartOff, Plus, Receipt, Ticket } from 'lucide-react';
 import { Link } from 'react-router';
 import { useAuth } from '../../auth/AuthProvider';
 import { ErrorState } from '../../components/StateViews';
 import { HostMark } from '../../components/ui/Avatar';
-import { Badge, BookingStatusBadge, PaymentStatusBadge, RoleBadge } from '../../components/ui/Badge';
+import {
+  Badge,
+  BookingStatusBadge,
+  DemoBadge,
+  PaymentRecordStatusBadge,
+  PaymentStatusBadge,
+  RefundStatusBadge,
+  RoleBadge,
+} from '../../components/ui/Badge';
 import { Button, ButtonLink } from '../../components/ui/Button';
 import { Card, Page } from '../../components/ui/Card';
 import { Skeleton } from '../../components/ui/Spinner';
 import { useToast } from '../../components/ui/Toast';
 import { api, errorMessage, type MyHost } from '../../lib/backend';
+import { cx } from '../../lib/cx';
 import { expiryLabel, firstName, initials } from '../../lib/format';
 import { hostVars } from '../../lib/hostColors';
-import { HOST_TYPE_LABELS, ROLE_LABELS } from '../../lib/labels';
-import { useMyBookings, useMyFollowedHosts, useMyHosts, useMyInvitations, useRefreshAll } from '../../lib/queries';
+import { HOST_TYPE_LABELS, PAYMENT_METHOD_LABELS, REFUND_REASON_LABELS, ROLE_LABELS } from '../../lib/labels';
+import { useMyBookings, useMyFollowedHosts, useMyHosts, useMyInvitations, useMyTransactions, useRefreshAll } from '../../lib/queries';
 import { formatDayInZone, formatMoneyCents, formatTimeInZone } from '../../lib/timezone';
 
 function HostTile({ item }: { item: MyHost }) {
@@ -106,9 +115,11 @@ export default function Home() {
   const hostsQuery = useMyHosts();
   const invitesQuery = useMyInvitations();
   const bookingsQuery = useMyBookings();
+  const transactionsQuery = useMyTransactions();
   const followedQuery = useMyFollowedHosts();
   const invitations = invitesQuery.data ?? [];
   const bookings = bookingsQuery.data ?? [];
+  const transactions = transactionsQuery.data ?? [];
   const followedHosts = followedQuery.data ?? [];
 
   const unfollow = useMutation({
@@ -222,11 +233,129 @@ export default function Home() {
                       </p>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <BookingStatusBadge status={b.status} />
-                    <PaymentStatusBadge status={b.paymentStatus} />
+                  <div className="flex flex-col items-start gap-1.5 sm:items-end">
+                    <div className="flex flex-wrap items-center gap-2.5 text-xs text-ink-3">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>Booking</span>
+                        <BookingStatusBadge status={b.status} />
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>Payment</span>
+                        <PaymentStatusBadge status={b.paymentStatus} />
+                      </span>
+                      {b.paymentMethod === 'stripe_card' && <DemoBadge className="h-5 px-2 text-[10px]" />}
+                    </div>
+                    {b.status === 'pending_payment' && b.paymentMethod === 'stripe_card' && (
+                      <span className={cx('text-xs font-medium', b.paymentStatus === 'failed' ? 'text-danger' : 'text-info')}>
+                        {b.paymentStatus === 'failed' ? 'Card declined (DEMO) · Retry checkout →' : 'Complete DEMO card checkout →'}
+                      </span>
+                    )}
+                    {b.status === 'awaiting_manual_confirmation' && (
+                      <span className="text-xs font-medium text-warn">
+                        {b.paymentMethod === 'payid' ? 'Follow PayID instructions →' : 'Follow Cash instructions →'}
+                      </span>
+                    )}
                   </div>
                 </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section id="transactions" className="mt-12 scroll-mt-24" aria-labelledby="transactions-heading">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 id="transactions-heading" className="text-2xl">
+              Transaction history
+            </h2>
+            <p className="mt-1 text-sm text-ink-2">
+              Payments, Cash/PayID confirmations, and refund outcomes. Simulated Stripe card transactions are clearly marked DEMO.
+            </p>
+          </div>
+          {transactions.length > 0 && (
+            <p className="text-sm text-ink-3">
+              {transactions.length} {transactions.length === 1 ? 'transaction' : 'transactions'}
+            </p>
+          )}
+        </div>
+        {transactionsQuery.isPending ? (
+          <div className="mt-4 flex flex-col gap-3">
+            <Skeleton className="h-24 !rounded-card" />
+          </div>
+        ) : transactionsQuery.isError ? (
+          <ErrorState error={transactionsQuery.error} onRetry={() => transactionsQuery.refetch()} />
+        ) : transactions.length === 0 ? (
+          <Card className="mt-4 flex items-center gap-3 p-5 sm:p-6">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-paper-2 text-ink-2" aria-hidden="true">
+              <Receipt className="size-5" />
+            </span>
+            <div>
+              <p className="font-medium text-ink">No payment transactions yet</p>
+              <p className="text-sm text-ink-3">Paid Event and Class drop-in transactions will appear here with receipts and refund status.</p>
+            </div>
+          </Card>
+        ) : (
+          <ul className="mt-4 flex flex-col gap-3">
+            {transactions.map((tx) => (
+              <li key={tx.id}>
+                <Card className="p-4 sm:p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-ink-3">{tx.bookingReference ?? tx.id}</span>
+                        <Badge tone="outline">{PAYMENT_METHOD_LABELS[tx.method]}</Badge>
+                        {tx.isSimulatedDemo && <DemoBadge className="h-5 px-2 text-[10px]" />}
+                        <PaymentRecordStatusBadge status={tx.status} />
+                      </div>
+                      <p className="mt-1.5 font-semibold text-ink">{tx.activityTitle}</p>
+                      <p className="text-xs text-ink-2">
+                        {tx.host.name} · {formatDayInZone(tx.createdAt, tx.host.timezone || 'Australia/Melbourne')} at{' '}
+                        {formatTimeInZone(tx.createdAt, tx.host.timezone || 'Australia/Melbourne')}
+                        {tx.stripePaymentIntentId ? ` · ${tx.stripePaymentIntentId}` : ''}
+                      </p>
+                      {tx.failureReason && (
+                        <p className="mt-1.5 text-xs font-medium text-danger">{tx.failureReason}</p>
+                      )}
+                      {tx.refunds.length > 0 && (
+                        <div className="mt-2.5 flex flex-col gap-1.5 border-t border-line pt-2.5">
+                          {tx.refunds.map((rf) => (
+                            <div key={rf.id} className="flex flex-wrap items-center gap-2 text-xs text-ink-2">
+                              <RefundStatusBadge status={rf.status} />
+                              {rf.isSimulatedDemo && <DemoBadge className="h-5 px-2 text-[10px]" />}
+                              <span className="font-semibold text-ink tabular-nums">
+                                {formatMoneyCents(rf.amountCents, rf.currency)}
+                              </span>
+                              <span>· {REFUND_REASON_LABELS[rf.reason]}</span>
+                              {rf.stripeRefundId && <span className="font-mono text-[11px] text-ink-3">{rf.stripeRefundId}</span>}
+                              {rf.failureReason && <span className="text-danger">({rf.failureReason})</span>}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-col items-end gap-2">
+                      <div className="text-right">
+                        <p className="font-display text-lg font-semibold text-ink tabular-nums">
+                          {formatMoneyCents(tx.amountDueCents, tx.currency)}
+                        </p>
+                        {tx.refundedCents > 0 && (
+                          <p className="text-xs text-danger tabular-nums">
+                            Refunded {formatMoneyCents(tx.refundedCents, tx.currency)}
+                          </p>
+                        )}
+                      </div>
+                      {tx.bookingId && (
+                        <Link
+                          to={`/bookings/${tx.bookingId}`}
+                          className="text-xs font-semibold text-ember-strong underline-offset-4 hover:underline"
+                        >
+                          View booking →
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                </Card>
               </li>
             ))}
           </ul>
