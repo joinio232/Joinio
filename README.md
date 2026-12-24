@@ -1,8 +1,8 @@
 # Joinio
 
-Events and classes platform. This build covers **Module 1: Accounts & Host Setup**, running on a **demo data layer** (no database yet).
+Events and classes platform. The React app currently covers **Modules 1–3** (Accounts & Host Setup, Events & Classes management, and Discovery & Booking), running on a **local demo data layer (`MockBackend` in `localStorage`)** — **not** live Supabase yet.
 
-Stack follows the team's SmartLot project: Vite, React 19, TypeScript, Tailwind CSS v4, React Router, TanStack Query. Supabase is planned for the database and auth.
+Stack follows the team's SmartLot project: Vite, React 19, TypeScript, Tailwind CSS v4, React Router, TanStack Query. PostgreSQL / Supabase migrations live in `supabase/migrations/` (`0001`–`0007`), with `@supabase/supabase-js` not yet installed or connected to the UI.
 
 ## Run it
 
@@ -28,20 +28,31 @@ Password for all: `joinio-demo`. You can also sign in with one click from the si
 
 ## How the data layer works
 
-All reads and writes go through `src/lib/backend/mockBackend.ts`, which acts as the server: every host-scoped call checks the session, an **active membership of that exact host**, and the **specific action** (`src/lib/backend/permissions.ts`), denying by default. Data persists in `localStorage`.
+All reads and writes go through `src/lib/backend/mockBackend.ts` (`DB_VERSION = 9`), which acts as the server in demo mode: every host-scoped call checks the session, an **active membership of that exact host**, and the **specific action** (`src/lib/backend/permissions.ts`), denying by default. Data persists in browser `localStorage`.
 
-To move to Supabase, re-implement the same method signatures against Supabase Auth + tables + RLS policies, and point `src/lib/backend/index.ts` at it. The UI doesn't change. `mockBackend.test.ts` describes the access rules the RLS policies must enforce.
+**Important Module 3 limitations (do not confuse with live Supabase):**
+- **Not live Supabase:** Authentication, RLS policies, class pass storage, credit ledgers, and booking RPCs run locally in `MockBackend`. SQL migrations (`0001`–`0007`) are not yet connected to the React frontend.
+- **Cross-tab concurrency:** `localStorage` itself is **not transactional** (no compare-and-swap or row locks). `MockBackend` uses best-effort same-origin serialization via the browser Web Locks API (`navigator.locks`) when available, plus single-event-loop synchronous validation/commit. True multi-user and multi-device oversell protection exists only in PostgreSQL/Supabase RPCs (`SELECT ... FOR UPDATE` + `CHECK` constraints).
+- **Module 4 & 5 boundaries:** Stripe/Cash/PayID payment processing, platform fees, discounts, Early Bird pricing, new class-pass purchases, and Host booking/restriction/attendance management UI are not implemented in the React app.
+- **Existing Class Passes & demo fixtures:** `MockBackend` seeds one existing active pass (`5-Class Reformer Pack` for `priya@example.com`, 5 credits, eligible strictly for `cls_n_reformer`) so pass selection and redemption can be tested locally. `cls_n_reformer` also seeds a host-specific 12-hour late-cancel policy (`720` min, forfeit flag `true`) purely as a demo fixture — it is **not** a global platform default.
+
+To move to Supabase, re-implement the same method signatures against Supabase Auth + tables + RLS policies + RPCs, and point `src/lib/backend/index.ts` at it. The Vitest suites (`mockBackend.test.ts`, `module2.test.ts`, `module3.test.ts`) describe the access, booking, pass, restriction, and cancellation rules the backend must enforce.
 
 ## Routes
 
 | Route | Screen |
 | --- | --- |
 | `/` | Landing |
+| `/explore` | Public discovery (city/suburb/category/kind filters, search, approved external listings) |
+| `/events/:eventId` | Public Event details & ticket selection/booking |
+| `/classes/:seriesId` | Public Class details, recurring schedule, eligible existing class pass selection & session booking |
+| `/external/:listingId` | Approved external community Event listing with validated `https://` organiser link |
+| `/bookings/:bookingId` | Participant booking confirmation (separate booking & payment status) & cancellation |
 | `/signin`, `/signup`, `/forgot-password`, `/reset-password` | Auth |
-| `/home`, `/account` | Personal space (participant identity) |
+| `/home`, `/account` | Personal space (participant identity, bookings, followed hosts) |
 | `/hosts/new` | Create a host (creator becomes Owner) |
-| `/manage/:handle` (+ `/profile`, `/team`, `/settings`) | Host workspace |
-| `/h/:handle` | Public host page |
+| `/manage/:handle` (+ `/profile`, `/team`, `/settings`, `/events`, `/classes`, `/schedule`) | Host workspace |
+| `/h/:handle` | Public host page (with Follow/Unfollow & upcoming activities) |
 | `/invite/:token` | Review and accept or decline an invitation |
 
 ## Pending product decisions
@@ -57,8 +68,10 @@ These are implemented as the safest minimum and flagged in code:
 - **Visual identity:** palette, type (Bricolage Grotesque + Instrument Sans) and logo mark are a proposal for review.
 - **Cover photo:** added at the team's request for a more visual product. It is a new public profile field (`coverUrl`), so it needs product-owner sign-off. Uploads are cropped to 1280×560 in the browser.
 
-- **Scheduling: hidden until Module 2 (decision E-1, 2026-12-09).** The schedule code (backend, `schedule.manage`, seeded sessions, `ScheduleBoard`, the Schedule page) stays in the codebase, but `FEATURES.schedule` in `src/lib/features.ts` is `false`. So there is no Schedule tab, `/manage/:handle/schedule` redirects to the workspace overview, the Overview "Coming up" card and the public timetable are hidden, and the schedule queries don't run. The disabled "Book" button was removed. Sample "spots left" figures are never shown.
+- **Scheduling: hidden until Module 2 (decision E-1, 2026-12-09).** Historically disabled during Module 1; Module 2 now provides Events, Classes, recurring slots, and sessions in host workspaces, and Module 3 exposes published items via `/explore`, `/events/:eventId`, `/classes/:seriesId`, and `/h/:handle`.
 - **Team email visibility: Owners only (decision F-2, 2026-12-09).** `listMembers` returns teammates' sign-in emails only to the host's Owners. Admins, Managers and Staff get names and roles, plus their own email, and other addresses are left out of the response itself. Inviting is unaffected: it's still governed by `team.invite`, and the server still recognises existing members by email.
+- **Cancellation credit return vs. forfeiture (fail-closed pending PO approval):** Both `MockBackend.cancelMyBooking()` and SQL forward migration `supabase/migrations/20261224000001_module3_audit_reconciliation.sql` (`cancel_booking()`) are **fail-closed**: cancelling releases capacity and cancels unpaid pending payments, but **does not automatically restore class-pass credits (`restore_cancellation` / `restore_host_cancelled`), create automatic forfeit ledger rows, or issue refunds**. Manual host credit adjustments remain explicit via `adjust_class_credits()` (`passes.manage`).
+- **Host-specific participant restrictions:** Both `MockBackend` and forward SQL migration `0007` enforce `status = 'active' AND starts_at <= now() AND (ends_at IS NULL OR ends_at > now())` strictly scoped to `(host_id, user_id)`. Restricted participants receive only the approved generic message (`Booking with this host is currently restricted.` / `Purchasing with this host is currently restricted.`) and cannot read `internal_note` or `participant_reason` via direct table `SELECT`. Automated restrictions (`no_show_policy`, `late_cancellation`) remain blocked pending PO approval.
 
 ## Image credits
 
