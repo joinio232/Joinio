@@ -37,6 +37,10 @@ export const appRoutes = createRoutesFromElements(
       <Route path="/forgot-password" lazy={page(() => import('./pages/auth/ForgotPassword'))} />
       <Route path="/reset-password" lazy={page(() => import('./pages/auth/ResetPassword'))} />
     </Route>
+    <Route path="/explore" lazy={page(() => import('./pages/public/Explore'))} />
+    <Route path="/events/:eventId" lazy={page(() => import('./pages/public/EventDetail'))} />
+    <Route path="/classes/:seriesId" lazy={page(() => import('./pages/public/ClassDetailPublic'))} />
+    <Route path="/external/:listingId" lazy={page(() => import('./pages/public/ExternalEventDetail'))} />
     <Route path="/h/:handle" lazy={page(() => import('./pages/public/HostPublicProfile'))} />
     <Route path="/invite/:token" lazy={page(() => import('./pages/invite/InvitePage'))} />
     <Route
@@ -48,6 +52,7 @@ export const appRoutes = createRoutesFromElements(
     >
       <Route path="/home" lazy={page(() => import('./pages/personal/Home'))} />
       <Route path="/account" lazy={page(() => import('./pages/personal/Account'))} />
+      <Route path="/bookings/:bookingId" lazy={page(() => import('./pages/personal/BookingConfirmation'))} />
       <Route path="/hosts/new" lazy={page(() => import('./pages/hosts/CreateHost'))} />
       <Route path="/manage/:handle" lazy={page(() => import('./pages/host/HostWorkspaceLayout'))}>
         <Route index lazy={page(() => import('./pages/host/Overview'))} />
@@ -58,6 +63,8 @@ export const appRoutes = createRoutesFromElements(
         <Route path="classes/new" lazy={page(() => import('./pages/host/ClassDetail'))} />
         <Route path="classes/:seriesId" lazy={page(() => import('./pages/host/ClassDetail'))} />
         <Route path="schedule" lazy={page(() => import('./pages/host/Schedule'))} />
+        <Route path="payments" lazy={page(() => import('./pages/host/Payments'))} />
+        <Route path="discounts" lazy={page(() => import('./pages/host/Discounts'))} />
         <Route path="profile" lazy={page(() => import('./pages/host/ProfileEditor'))} />
         <Route path="team" lazy={page(() => import('./pages/host/Team'))} />
         <Route path="settings" lazy={page(() => import('./pages/host/Settings'))} />

@@ -42,6 +42,14 @@ function parseDollarsToCents(raw: string): number | null {
   return Math.round(num * 100);
 }
 
+function toDateTimeLocal(iso: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function TicketDialog({
   open,
   onClose,
@@ -69,6 +77,13 @@ function TicketDialog({
   const [minPerOrderStr, setMinPerOrderStr] = useState(String(editing?.minPerOrder ?? 1));
   const [maxPerOrderStr, setMaxPerOrderStr] = useState(editing?.maxPerOrder != null ? String(editing.maxPerOrder) : '');
   const [isActive, setIsActive] = useState(editing?.isActive ?? true);
+  const [ebEnabled, setEbEnabled] = useState(editing?.earlyBirdPriceCents !== null && editing?.earlyBirdPriceCents !== undefined);
+  const [ebPriceDollars, setEbPriceDollars] = useState(
+    editing?.earlyBirdPriceCents != null ? (editing.earlyBirdPriceCents / 100).toFixed(2) : '',
+  );
+  const [ebStartsAt, setEbStartsAt] = useState(toDateTimeLocal(editing?.earlyBirdStartsAt ?? null));
+  const [ebEndsAt, setEbEndsAt] = useState(toDateTimeLocal(editing?.earlyBirdEndsAt ?? null));
+  const [ebMaxQtyStr, setEbMaxQtyStr] = useState(editing?.earlyBirdMaxQuantity != null ? String(editing.earlyBirdMaxQuantity) : '');
   const [localError, setLocalError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -115,12 +130,39 @@ function TicketDialog({
         maxPerOrder = n;
       }
 
+      let earlyBirdPriceCents: number | null = null;
+      let earlyBirdStartsAt: string | null = null;
+      let earlyBirdEndsAt: string | null = null;
+      let earlyBirdMaxQuantity: number | null = null;
+      if (!isFree && ebEnabled) {
+        const parsedEb = parseDollarsToCents(ebPriceDollars);
+        if (parsedEb === null) {
+          setFieldErrors({ earlyBirdPriceCents: 'Enter a valid Early Bird amount (e.g. 15.00).' });
+          throw new Error('local-validation');
+        }
+        earlyBirdPriceCents = parsedEb;
+        earlyBirdStartsAt = ebStartsAt ? new Date(ebStartsAt).toISOString() : null;
+        earlyBirdEndsAt = ebEndsAt ? new Date(ebEndsAt).toISOString() : null;
+        if (ebMaxQtyStr.trim()) {
+          const n = Number(ebMaxQtyStr.trim());
+          if (!Number.isInteger(n) || n < 1) {
+            setFieldErrors({ earlyBirdMaxQuantity: 'Enter a whole number of at least 1.' });
+            throw new Error('local-validation');
+          }
+          earlyBirdMaxQuantity = n;
+        }
+      }
+
       return api.upsertEventTicketType(hostId, event.id, {
         id: editing?.id,
         name,
         description,
         priceCents,
         currency: 'AUD',
+        earlyBirdPriceCents,
+        earlyBirdStartsAt,
+        earlyBirdEndsAt,
+        earlyBirdMaxQuantity,
         capacity,
         minPerOrder,
         maxPerOrder,
@@ -262,9 +304,66 @@ function TicketDialog({
         </label>
         {fieldErrors.isActive && <p className="text-xs text-danger">{fieldErrors.isActive}</p>}
 
-        <p className="rounded-xl bg-paper px-3.5 py-2.5 text-xs text-ink-3">
-          Early Bird ticket pricing rules will be configurable in Module 4 (Payments &amp; Pricing).
-        </p>
+        {!isFree && (
+          <div className="flex flex-col gap-3 rounded-xl border border-line bg-paper p-3.5">
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm">
+              <input
+                type="checkbox"
+                checked={ebEnabled}
+                onChange={(e) => setEbEnabled(e.target.checked)}
+                className="size-4 accent-ink"
+              />
+              <span className="font-medium text-ink">Enable Early Bird pricing</span>
+            </label>
+            <p className="text-xs text-ink-3">
+              Automatically switches to the standard price once the Early Bird end time passes or the quantity cap fills.
+            </p>
+            {ebEnabled && (
+              <div className="flex flex-col gap-3 pt-1">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <TextField
+                    label="Early Bird price (AUD)"
+                    prefix="$"
+                    inputMode="decimal"
+                    value={ebPriceDollars}
+                    onChange={(e) => setEbPriceDollars(e.target.value)}
+                    placeholder="18.00"
+                    error={fieldErrors.earlyBirdPriceCents}
+                  />
+                  <TextField
+                    label="Early Bird cap"
+                    optional
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={ebMaxQtyStr}
+                    onChange={(e) => setEbMaxQtyStr(e.target.value)}
+                    placeholder="All tickets"
+                    error={fieldErrors.earlyBirdMaxQuantity}
+                  />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <TextField
+                    label="Starts at"
+                    optional
+                    type="datetime-local"
+                    value={ebStartsAt}
+                    onChange={(e) => setEbStartsAt(e.target.value)}
+                    error={fieldErrors.earlyBirdStartsAt}
+                  />
+                  <TextField
+                    label="Ends at"
+                    optional
+                    type="datetime-local"
+                    value={ebEndsAt}
+                    onChange={(e) => setEbEndsAt(e.target.value)}
+                    error={fieldErrors.earlyBirdEndsAt}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </form>
     </Dialog>
   );
@@ -313,6 +412,8 @@ function EventEditorBody({
   const [city, setCity] = useState(existing?.city ?? host.city ?? '');
   const [suburb, setSuburb] = useState(existing?.suburb ?? host.suburb ?? '');
   const [organizerName, setOrganizerName] = useState(existing?.organizerName ?? host.name ?? '');
+  const [acceptsStripe, setAcceptsStripe] = useState(existing?.acceptsStripe ?? false);
+  const [acceptsManualPayment, setAcceptsManualPayment] = useState(existing?.acceptsManualPayment ?? true);
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -375,6 +476,8 @@ function EventEditorBody({
       streetAddress,
       organizerName,
       overallCapacity,
+      acceptsStripe,
+      acceptsManualPayment,
     };
   }
 
@@ -705,6 +808,38 @@ function EventEditorBody({
           </div>
         </Card>
 
+        <Card>
+          <CardHeader
+            title="Accepted payment methods"
+            description="Choose how participants can pay for paid tickets on this event. Confirmed AUD Event fees: $0 free, $0.15 up to $5.00, $0.50 above $5.00 per ticket."
+          />
+          <div className="flex flex-col gap-3 p-5 sm:p-6">
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
+              <input
+                type="checkbox"
+                checked={acceptsStripe}
+                disabled={readOnly}
+                onChange={(e) => setAcceptsStripe(e.target.checked)}
+                className="size-4 accent-ink"
+              />
+              Accept Card payments via Stripe Standard Connect (test mode)
+            </label>
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
+              <input
+                type="checkbox"
+                checked={acceptsManualPayment}
+                disabled={readOnly}
+                onChange={(e) => setAcceptsManualPayment(e.target.checked)}
+                className="size-4 accent-ink"
+              />
+              Accept Cash / PayID manual confirmation (configured in Payments)
+            </label>
+            <p className="text-xs text-ink-3">
+              Stripe processing fees are charged directly to your connected account. Joinio never deducts platform fees from Cash or PayID payments.
+            </p>
+          </div>
+        </Card>
+
         {!readOnly && (
           <div className="flex flex-wrap items-center justify-end gap-3">
             <Button type="submit" loading={save.isPending}>
@@ -747,6 +882,11 @@ function EventEditorBody({
                         <p className="font-medium text-ink">{tier.name}</p>
                         <Badge tone={tier.isActive ? 'success' : 'neutral'}>{tier.isActive ? 'Active' : 'Paused'}</Badge>
                         <Badge tone="ink">{formatMoneyCents(tier.priceCents, tier.currency ?? 'AUD')}</Badge>
+                        {tier.earlyBirdPriceCents !== null && (
+                          <Badge tone="info">
+                            Early Bird {formatMoneyCents(tier.earlyBirdPriceCents, tier.currency ?? 'AUD')}
+                          </Badge>
+                        )}
                       </div>
                       {tier.description && <p className="mt-0.5 text-sm text-ink-2">{tier.description}</p>}
                       <p className="mt-1 text-xs text-ink-3">

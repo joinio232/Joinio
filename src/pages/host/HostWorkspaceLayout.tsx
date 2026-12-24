@@ -12,11 +12,17 @@ import { cx } from '../../lib/cx';
 import { hostVars } from '../../lib/hostColors';
 import { HOST_TYPE_LABELS } from '../../lib/labels';
 
-const TABS: Array<{ to: string; label: string; end?: boolean; requires?: HostAction }> = [
+const TABS: Array<{ to: string; label: string; end?: boolean; requires?: HostAction; requiresAny?: HostAction[] }> = [
   { to: '', label: 'Overview', end: true },
   { to: 'events', label: 'Events', requires: 'workspace.view' },
   { to: 'classes', label: 'Classes', requires: 'workspace.view' },
   { to: 'schedule', label: 'Schedule', requires: 'workspace.view' },
+  {
+    to: 'payments',
+    label: 'Payments',
+    requiresAny: ['payments.settings', 'finance.view', 'payments.manual_confirm', 'refunds.manage'],
+  },
+  { to: 'discounts', label: 'Discounts', requires: 'discounts.manage' },
   { to: 'profile', label: 'Public profile', requires: 'profile.edit' },
   { to: 'team', label: 'Team', requires: 'team.view' },
   { to: 'settings', label: 'Settings', requires: 'settings.edit' },
@@ -59,7 +65,10 @@ export default function HostWorkspaceLayout() {
 
   const ws = query.data;
   const { host } = ws;
-  const tabs = TABS.filter((t) => !t.requires || ws.permissions.includes(t.requires));
+  const tabs = TABS.filter((t) => {
+    if (t.requiresAny) return t.requiresAny.some((p) => ws.permissions.includes(p));
+    return !t.requires || ws.permissions.includes(t.requires);
+  });
 
   return (
     <div style={hostVars(color ?? host.color)}>
