@@ -621,6 +621,35 @@ function auditSentence(entry: AuditView): ReactNode {
           {actor} changed {entry.subject}’s permissions{permissionChanges(entry.detail)}
         </>
       );
+    case 'attendance.recorded':
+      return (
+        <>
+          {actor} recorded attendance for {entry.subject}
+          {entry.detail && ` (${entry.detail})`}
+        </>
+      );
+    case 'restriction.created':
+      return (
+        <>
+          {actor} placed a manual restriction on {entry.subject}
+          {entry.detail && ` (${entry.detail})`}
+        </>
+      );
+    case 'restriction.lifted':
+      return (
+        <>
+          {actor} lifted the restriction on {entry.subject}
+        </>
+      );
+    case 'pass.credits_adjusted':
+      return (
+        <>
+          {actor} adjusted Class Pass credits for {entry.subject}
+          {entry.detail && `: ${entry.detail}`}
+        </>
+      );
+    case 'policy.draft_saved':
+      return <>{actor} saved a dormant no-show policy draft</>;
     case 'payments.holder_changed':
       return entry.subject === entry.actorName ? (
         <>

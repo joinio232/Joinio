@@ -18,6 +18,17 @@ const TABS: Array<{ to: string; label: string; end?: boolean; requires?: HostAct
   { to: 'classes', label: 'Classes', requires: 'workspace.view' },
   { to: 'schedule', label: 'Schedule', requires: 'workspace.view' },
   {
+    to: 'bookings',
+    label: 'Bookings',
+    requiresAny: ['bookings.view', 'attendance.record', 'passes.manage'],
+  },
+  {
+    to: 'restrictions',
+    label: 'Restrictions',
+    requiresAny: ['restrictions.manage', 'policies.manage', 'bookings.view'],
+  },
+  { to: 'reports', label: 'Reports', requires: 'reports.view' },
+  {
     to: 'payments',
     label: 'Payments',
     requiresAny: ['payments.settings', 'finance.view', 'payments.manual_confirm', 'refunds.manage'],

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type {
+  AttendanceStatus,
   BookingPaymentStatus,
   BookingStatus,
   HostRole,
@@ -7,14 +8,17 @@ import type {
   OfflineFeeStatus,
   PaymentStatus,
   RefundStatus,
+  RestrictionStatus,
 } from '../../lib/backend/types';
 import { cx } from '../../lib/cx';
 import {
+  ATTENDANCE_STATUS_LABELS,
   BOOKING_PAYMENT_STATUS_LABELS,
   BOOKING_STATUS_LABELS,
   OFFLINE_FEE_STATUS_LABELS,
   PAYMENT_STATUS_LABELS,
   REFUND_STATUS_LABELS,
+  RESTRICTION_STATUS_LABELS,
   ROLE_LABELS,
 } from '../../lib/labels';
 
@@ -137,4 +141,26 @@ export function DemoBadge({ className }: { className?: string }) {
       DEMO
     </Badge>
   );
+}
+
+const attendanceTones: Record<AttendanceStatus, Tone> = {
+  not_applicable: 'neutral',
+  unrecorded: 'outline',
+  checked_in: 'success',
+  no_show: 'warn',
+  excused: 'info',
+};
+
+export function AttendanceStatusBadge({ status }: { status: AttendanceStatus }) {
+  return <Badge tone={attendanceTones[status]}><Dot />{ATTENDANCE_STATUS_LABELS[status]}</Badge>;
+}
+
+const restrictionTones: Record<RestrictionStatus, Tone> = {
+  active: 'danger',
+  expired: 'neutral',
+  lifted: 'success',
+};
+
+export function RestrictionStatusBadge({ status }: { status: RestrictionStatus }) {
+  return <Badge tone={restrictionTones[status]}><Dot />{RESTRICTION_STATUS_LABELS[status]}</Badge>;
 }

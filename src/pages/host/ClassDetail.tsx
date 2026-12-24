@@ -338,6 +338,9 @@ function ClassDetailBody({
   );
   const [acceptsStripe, setAcceptsStripe] = useState(series?.acceptsStripe ?? false);
   const [acceptsManualPayment, setAcceptsManualPayment] = useState(series?.acceptsManualPayment ?? true);
+  const [attendanceTrackingMode, setAttendanceTrackingMode] = useState<'optional' | 'disabled'>(
+    series?.attendanceTrackingMode ?? 'optional',
+  );
   const [policySummary, setPolicySummary] = useState(series?.cancellationPolicySummary ?? '');
   const [isRecurring, setIsRecurring] = useState(series?.isRecurring ?? true);
   const [frequency, setFrequency] = useState<RecurrenceFrequency>(series?.recurrenceFrequency ?? 'weekly');
@@ -429,6 +432,7 @@ function ClassDetailBody({
         currency: 'AUD',
         acceptsStripe,
         acceptsManualPayment,
+        attendanceTrackingMode,
         cancellationPolicySummary: policySummary,
       };
 
@@ -835,6 +839,24 @@ function ClassDetailBody({
               />
               Accept Cash / PayID manual confirmation (configured in Payments)
             </label>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Optional attendance tracking"
+            description="Choose whether authorised team members can mark attended, no-show, or excused on confirmed sessions. Unrecorded never implies no-show."
+          />
+          <div className="p-5 sm:p-6">
+            <Select
+              value={attendanceTrackingMode}
+              disabled={seriesReadOnly}
+              onChange={(v) => setAttendanceTrackingMode(v as 'optional' | 'disabled')}
+              options={[
+                { value: 'optional', label: 'Optional tracking enabled' },
+                { value: 'disabled', label: 'Disabled (attendance not tracked)' },
+              ]}
+            />
           </div>
         </Card>
 

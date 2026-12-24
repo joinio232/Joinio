@@ -7,6 +7,7 @@ import { useMyHosts, useMyInvitations } from '../../lib/queries';
 import { useScrolled } from '../../lib/useScrolled';
 import { Logo } from '../ui/Logo';
 import { ContextSwitcher } from './ContextSwitcher';
+import { NotificationsBell } from './NotificationsBell';
 import { UserMenu } from './UserMenu';
 
 export function SkipLink() {
@@ -80,6 +81,7 @@ export function AppHeader() {
               <span className="sr-only">pending</span>
             </Link>
           )}
+          <NotificationsBell />
           <UserMenu />
         </div>
       </div>

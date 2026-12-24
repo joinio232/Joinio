@@ -63,6 +63,9 @@ export const appRoutes = createRoutesFromElements(
         <Route path="classes/new" lazy={page(() => import('./pages/host/ClassDetail'))} />
         <Route path="classes/:seriesId" lazy={page(() => import('./pages/host/ClassDetail'))} />
         <Route path="schedule" lazy={page(() => import('./pages/host/Schedule'))} />
+        <Route path="bookings" lazy={page(() => import('./pages/host/Bookings'))} />
+        <Route path="restrictions" lazy={page(() => import('./pages/host/Restrictions'))} />
+        <Route path="reports" lazy={page(() => import('./pages/host/Reports'))} />
         <Route path="payments" lazy={page(() => import('./pages/host/Payments'))} />
         <Route path="discounts" lazy={page(() => import('./pages/host/Discounts'))} />
         <Route path="profile" lazy={page(() => import('./pages/host/ProfileEditor'))} />

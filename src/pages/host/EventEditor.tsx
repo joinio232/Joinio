@@ -412,6 +412,9 @@ function EventEditorBody({
   const [city, setCity] = useState(existing?.city ?? host.city ?? '');
   const [suburb, setSuburb] = useState(existing?.suburb ?? host.suburb ?? '');
   const [organizerName, setOrganizerName] = useState(existing?.organizerName ?? host.name ?? '');
+  const [attendanceTrackingMode, setAttendanceTrackingMode] = useState<'optional' | 'disabled'>(
+    existing?.attendanceTrackingMode ?? 'optional',
+  );
   const [acceptsStripe, setAcceptsStripe] = useState(existing?.acceptsStripe ?? false);
   const [acceptsManualPayment, setAcceptsManualPayment] = useState(existing?.acceptsManualPayment ?? true);
 
@@ -476,6 +479,7 @@ function EventEditorBody({
       streetAddress,
       organizerName,
       overallCapacity,
+      attendanceTrackingMode,
       acceptsStripe,
       acceptsManualPayment,
     };
@@ -829,6 +833,24 @@ function EventEditorBody({
             <p className="text-xs text-ink-3">
               Stripe processing fees are charged directly to your connected account. Joinio never deducts platform fees from Cash or PayID payments.
             </p>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Optional attendance tracking"
+            description="Choose whether authorised team members can mark attended, no-show, or excused on confirmed event bookings. Unrecorded never implies no-show."
+          />
+          <div className="p-5 sm:p-6">
+            <Select
+              value={attendanceTrackingMode}
+              disabled={readOnly}
+              onChange={(v) => setAttendanceTrackingMode(v as 'optional' | 'disabled')}
+              options={[
+                { value: 'optional', label: 'Optional tracking enabled' },
+                { value: 'disabled', label: 'Disabled (attendance not tracked)' },
+              ]}
+            />
           </div>
         </Card>
 
