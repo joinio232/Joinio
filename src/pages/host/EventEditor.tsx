@@ -675,7 +675,7 @@ function EventEditorBody({
               onChange={readOnly ? () => {} : setCoverUrl}
               hint="Wide banner works best. PNG or JPG, up to 5 MB."
             >
-              <div className="h-32 w-full max-w-sm overflow-hidden rounded-2xl border border-line bg-[var(--host-soft)]">
+              <div className="aspect-[16/10] w-full max-w-sm overflow-hidden rounded-2xl border border-line bg-[var(--host-soft)]">
                 {coverUrl ? (
                   <img src={coverUrl} alt="" className="size-full object-cover" />
                 ) : (

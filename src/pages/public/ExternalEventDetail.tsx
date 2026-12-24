@@ -5,6 +5,7 @@ import { PublicHeader } from '../../components/layout/PublicHeader';
 import { ErrorState } from '../../components/StateViews';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
+import { CoverMedia } from '../../components/ui/CoverMedia';
 import { Skeleton } from '../../components/ui/Spinner';
 import { durationLabel, initials } from '../../lib/format';
 import { usePublicExternalEvent } from '../../lib/queries';
@@ -29,7 +30,7 @@ export default function ExternalEventDetail() {
   return (
     <div className="min-h-dvh">
       <PublicHeader next={`/external/${listingId}`} />
-      <main id="main" className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-10">
+      <main id="main" className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
         <Link to="/explore?kind=external" className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-2 hover:text-ink">
           <ArrowLeft className="size-4" aria-hidden="true" />
           Back to Explore
@@ -41,22 +42,25 @@ export default function ExternalEventDetail() {
           <ErrorState error={query.error} onRetry={() => query.refetch()} />
         ) : ext ? (
           <Card className="mt-6 overflow-hidden">
-            <div className="relative h-56 overflow-hidden bg-paper-2 sm:h-72">
-              {ext.coverUrl ? (
-                <img src={ext.coverUrl} alt="" className="size-full object-cover" />
-              ) : (
+            <CoverMedia
+              src={ext.coverUrl}
+              alt={ext.title}
+              bgClass="bg-paper-2"
+              fallback={
                 <span aria-hidden="true" className="grid size-full place-items-center font-display text-7xl font-bold text-ink/15">
                   {initials(ext.title)}
                 </span>
-              )}
-              <div className="absolute top-4 left-4 flex flex-wrap gap-2">
-                <Badge tone="info">
-                  <ExternalLink className="size-3" aria-hidden="true" />
-                  External community event
-                </Badge>
-                <Badge tone="neutral">{ext.category.name}</Badge>
-              </div>
-            </div>
+              }
+              badges={
+                <>
+                  <Badge tone="info" className="shadow-xs">
+                    <ExternalLink className="size-3" aria-hidden="true" />
+                    External community event
+                  </Badge>
+                  <Badge tone="neutral" className="bg-surface/95 text-ink shadow-xs backdrop-blur-xs">{ext.category.name}</Badge>
+                </>
+              }
+            />
 
             <div className="p-5 sm:p-8">
               <h1 className="text-3xl sm:text-5xl">{ext.title}</h1>
