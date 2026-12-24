@@ -2,21 +2,30 @@ import { addDaysDateStr, localDateTimeToUtcIso, todayDateStrInZone, weekdayOfDat
 import type {
   AuditEntry,
   Category,
+  ClassCreditLedgerEntry,
+  ClassPassEligibleSeries,
+  ClassPassProduct,
   ClassRecurrenceSlot,
   ClassSeries,
   ClassSession,
   Database,
+  DiscountCode,
+  EventPlatformFeeRule,
   EventRecord,
   EventTicketType,
+  ExternalEventListing,
   Host,
+  HostFollow,
+  HostPaymentAccount,
   Invitation,
   Membership,
   OutboxEmail,
+  ParticipantClassPass,
   Profile,
   UserRecord,
 } from './types';
 
-export const DB_VERSION = 7;
+export const DB_VERSION = 10;
 export const DEMO_PASSWORD = 'joinio-demo';
 
 /**
@@ -243,12 +252,19 @@ export function createSeed(now: Date): Database {
   ];
 
   const { events, eventTicketTypes, classSeries, classRecurrenceSlots, classSessions } = seedModule2Activities(now, ago);
+  const { classPassProducts, classPassEligibleSeries, participantClassPasses, classCreditLedgerEntries } = seedExistingClassPasses(ago, ahead);
+  const { hostPaymentAccounts, eventPlatformFeeRules, discountCodes } = seedModule4Commerce(ago, ahead);
+  const externalEventListings = seedExternalListings(now, ago);
+  const hostFollows: HostFollow[] = [
+    { hostId: 'hst_northside', userId: 'usr_priya', createdAt: ago(5) },
+  ];
 
   return {
     version: DB_VERSION,
     users,
     profiles,
     hosts,
+    hostFollows,
     memberships,
     invitations,
     audit,
@@ -257,10 +273,339 @@ export function createSeed(now: Date): Database {
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
     events,
     eventTicketTypes,
+    externalEventListings,
     classSeries,
     classRecurrenceSlots,
     classSessions,
+    classPassProducts,
+    classPassEligibleSeries,
+    participantClassPasses,
+    passRefundHolds: [],
+    classCreditLedgerEntries,
+    hostParticipantRestrictions: [],
+    hostPaymentAccounts,
+    eventPlatformFeeRules,
+    discountCodes,
+    discountRedemptions: [],
+    bookings: [],
+    bookingItems: [],
+    payments: [],
+    refunds: [],
+    offlinePlatformFeeRecords: [],
+    stripeWebhookEvents: [],
   };
+}
+
+function seedModule4Commerce(
+  ago: (days: number, hours?: number) => string,
+  ahead: (days: number) => string,
+): {
+  hostPaymentAccounts: HostPaymentAccount[];
+  eventPlatformFeeRules: EventPlatformFeeRule[];
+  discountCodes: DiscountCode[];
+} {
+  const updatedAt = ago(10);
+  const hostPaymentAccounts: HostPaymentAccount[] = [
+    {
+      hostId: 'hst_clay',
+      stripeAccountId: 'acct_ClayTest0001',
+      stripeOnboardingStatus: 'enabled',
+      chargesEnabled: true,
+      payoutsEnabled: true,
+      detailsSubmitted: true,
+      defaultCurrency: 'AUD',
+      cashEnabled: true,
+      cashInstructions: 'Pay at the Fitzroy studio front desk 15 minutes before the workshop starts. Quote your booking reference.',
+      payidEnabled: true,
+      payidIdentifierType: 'email',
+      payidIdentifier: 'pay@clayandco.example',
+      payidAccountName: 'Clay & Co. Studio (Demo)',
+      payidInstructions: 'Include your Joinio booking reference in the PayID description so our team can confirm receipt.',
+      manualPaymentAutoExpireEnabled: false,
+      manualPaymentHoldMinutes: null,
+      updatedAt,
+    },
+    {
+      hostId: 'hst_brunswick',
+      stripeAccountId: null,
+      stripeOnboardingStatus: 'not_connected',
+      chargesEnabled: false,
+      payoutsEnabled: false,
+      detailsSubmitted: false,
+      defaultCurrency: 'AUD',
+      cashEnabled: true,
+      cashInstructions: 'Bring exact cash to the CERES check-in table before 7:15 AM and share your booking reference.',
+      payidEnabled: false,
+      payidIdentifierType: null,
+      payidIdentifier: '',
+      payidAccountName: '',
+      payidInstructions: '',
+      manualPaymentAutoExpireEnabled: false,
+      manualPaymentHoldMinutes: null,
+      updatedAt,
+    },
+    {
+      hostId: 'hst_northside',
+      stripeAccountId: null,
+      stripeOnboardingStatus: 'not_connected',
+      chargesEnabled: false,
+      payoutsEnabled: false,
+      detailsSubmitted: false,
+      defaultCurrency: 'AUD',
+      cashEnabled: true,
+      cashInstructions: 'Pay in person at the Northcote studio desk prior to your booking.',
+      payidEnabled: false,
+      payidIdentifierType: null,
+      payidIdentifier: '',
+      payidAccountName: '',
+      payidInstructions: '',
+      manualPaymentAutoExpireEnabled: false,
+      manualPaymentHoldMinutes: null,
+      updatedAt,
+    },
+  ];
+
+  // Confirmed AUD Event platform fee schedule (mirrors SQL migration 0003 lines 209-215).
+  // Non-AUD currencies and class / class_pass fee rules stay unseeded (fail closed).
+  const eventPlatformFeeRules: EventPlatformFeeRule[] = [
+    {
+      id: 'fee_evt_aud_free',
+      appliesTo: 'event',
+      currency: 'AUD',
+      feeBasis: 'per_ticket',
+      minUnitPriceCents: 0,
+      maxUnitPriceCents: 0,
+      fixedFeeCents: 0,
+      appliesToFreeBookings: false,
+      zeroNetDiscountPolicy: 'waive_fee',
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      effectiveTo: null,
+      isActive: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+    {
+      id: 'fee_evt_aud_low',
+      appliesTo: 'event',
+      currency: 'AUD',
+      feeBasis: 'per_ticket',
+      minUnitPriceCents: 1,
+      maxUnitPriceCents: 500,
+      fixedFeeCents: 15,
+      appliesToFreeBookings: false,
+      zeroNetDiscountPolicy: 'pending_po_decision',
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      effectiveTo: null,
+      isActive: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+    {
+      id: 'fee_evt_aud_std',
+      appliesTo: 'event',
+      currency: 'AUD',
+      feeBasis: 'per_ticket',
+      minUnitPriceCents: 501,
+      maxUnitPriceCents: null,
+      fixedFeeCents: 50,
+      appliesToFreeBookings: false,
+      zeroNetDiscountPolicy: 'pending_po_decision',
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      effectiveTo: null,
+      isActive: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+  ];
+
+  const discountCodes: DiscountCode[] = [
+    {
+      id: 'disc_clay10',
+      fundingSource: 'host',
+      ownerHostId: 'hst_clay',
+      code: 'CLAY10',
+      discountType: 'percent',
+      percentBps: 1000,
+      amountOffCents: null,
+      currency: null,
+      scopeType: 'specific_event',
+      targetHostId: 'hst_clay',
+      targetEventId: 'evt_clay_datenight',
+      targetClassSeriesId: null,
+      maxRedemptions: 50,
+      redemptionsCount: 0,
+      maxRedemptionsPerUser: 1,
+      startsAt: ago(7),
+      expiresAt: ahead(60),
+      isActive: true,
+      createdByUserId: 'usr_ines',
+      createdAt: ago(7),
+      updatedAt: ago(7),
+    },
+    {
+      id: 'disc_joinio5',
+      fundingSource: 'platform',
+      ownerHostId: null,
+      code: 'JOINIO5',
+      discountType: 'fixed_amount',
+      percentBps: null,
+      amountOffCents: 500,
+      currency: 'AUD',
+      scopeType: 'events_only',
+      targetHostId: null,
+      targetEventId: null,
+      targetClassSeriesId: null,
+      maxRedemptions: 100,
+      redemptionsCount: 0,
+      maxRedemptionsPerUser: 1,
+      startsAt: ago(7),
+      expiresAt: ahead(60),
+      isActive: true,
+      createdByUserId: 'usr_maya',
+      createdAt: ago(7),
+      updatedAt: ago(7),
+    },
+  ];
+
+  return { hostPaymentAccounts, eventPlatformFeeRules, discountCodes };
+}
+
+function seedExistingClassPasses(
+  ago: (days: number, hours?: number) => string,
+  ahead: (days: number) => string,
+): {
+  classPassProducts: ClassPassProduct[];
+  classPassEligibleSeries: ClassPassEligibleSeries[];
+  participantClassPasses: ParticipantClassPass[];
+  classCreditLedgerEntries: ClassCreditLedgerEntry[];
+} {
+  const createdAt = ago(20);
+  const classPassProducts: ClassPassProduct[] = [
+    {
+      id: 'pp_n_5pack',
+      hostId: 'hst_northside',
+      title: '5-Class Reformer Pack',
+      description: 'Existing demo pass eligible strictly for Reformer Foundations at Northside Pilates.',
+      creditsTotal: 5,
+      priceCents: 14000,
+      currency: 'AUD',
+      validityDays: 90,
+      appliesToAllSeries: false,
+      isActive: true,
+      createdAt,
+      updatedAt: createdAt,
+    },
+  ];
+  const classPassEligibleSeries: ClassPassEligibleSeries[] = [
+    { passProductId: 'pp_n_5pack', classSeriesId: 'cls_n_reformer', hostId: 'hst_northside' },
+  ];
+  const purchasedAt = ago(10);
+  const participantClassPasses: ParticipantClassPass[] = [
+    {
+      id: 'pass_priya_n_ref',
+      userId: 'usr_priya',
+      hostId: 'hst_northside',
+      passProductId: 'pp_n_5pack',
+      passTitleSnapshot: '5-Class Reformer Pack',
+      creditsGranted: 5,
+      creditsRemainingCached: 5,
+      status: 'active',
+      purchasedAt,
+      activatedAt: purchasedAt,
+      expiresAt: ahead(80),
+      createdAt: purchasedAt,
+      updatedAt: purchasedAt,
+    },
+  ];
+  const classCreditLedgerEntries: ClassCreditLedgerEntry[] = [
+    {
+      id: 'led_seed_priya_grant',
+      classPassId: 'pass_priya_n_ref',
+      hostId: 'hst_northside',
+      userId: 'usr_priya',
+      entryType: 'grant_purchase',
+      creditsDelta: 5,
+      balanceAfter: 5,
+      bookingItemId: null,
+      actorUserId: 'usr_priya',
+      idempotencyKey: 'seed_grant_pass_priya_n_ref',
+      reason: 'Seeded existing class pass (demo fixture)',
+      createdAt: purchasedAt,
+    },
+  ];
+  return { classPassProducts, classPassEligibleSeries, participantClassPasses, classCreditLedgerEntries };
+}
+
+function seedExternalListings(now: Date, ago: (days: number, hours?: number) => string): ExternalEventListing[] {
+  const createdAt = ago(7);
+  const melbToday = todayDateStrInZone('Australia/Melbourne', now);
+  const sydToday = todayDateStrInZone('Australia/Sydney', now);
+  const at = (baseDate: string, daysAhead: number, start: string, end: string, tz: string) => {
+    const d = addDaysDateStr(baseDate, daysAhead);
+    return {
+      startsAt: localDateTimeToUtcIso(d, start, tz),
+      endsAt: localDateTimeToUtcIso(d, end, tz),
+    };
+  };
+
+  return [
+    {
+      id: 'ext_melb_makers',
+      categoryId: 'cat_community',
+      title: 'Fitzroy Sunday Makers Market',
+      description:
+        'Independent community craft, print and ceramic stalls along Rose Street. Entry is free; stallholder applications and RSVPs are managed directly on the market organiser site.',
+      organizerName: 'Rose St Community Collective',
+      externalUrl: 'https://example.org/fitzroy-makers-market',
+      coverUrl: '/images/hosts/clay.jpg',
+      ...at(melbToday, 4, '10:00', '16:00', 'Australia/Melbourne'),
+      timezone: 'Australia/Melbourne',
+      city: 'Melbourne',
+      suburb: 'Fitzroy',
+      venueName: '60 Rose St Courtyard',
+      isFree: true,
+      priceSummary: 'Free entry',
+      moderationStatus: 'approved',
+      createdAt,
+      updatedAt: createdAt,
+    },
+    {
+      id: 'ext_syd_acoustic',
+      categoryId: 'cat_music',
+      title: 'Newtown Courtyard Acoustic Night',
+      description:
+        'A community showcase featuring three local acoustic artists. Tickets and seating reservations are handled externally through the venue box office.',
+      organizerName: 'Inner West Music Co-op',
+      externalUrl: 'https://example.org/newtown-acoustic-night',
+      coverUrl: null,
+      ...at(sydToday, 7, '19:30', '22:00', 'Australia/Sydney'),
+      timezone: 'Australia/Sydney',
+      city: 'Sydney',
+      suburb: 'Newtown',
+      venueName: 'Camperdown Park Pavilion',
+      isFree: false,
+      priceSummary: 'From $18 (external)',
+      moderationStatus: 'approved',
+      createdAt,
+      updatedAt: createdAt,
+    },
+    {
+      id: 'ext_pending_demo',
+      categoryId: 'cat_workshops',
+      title: 'Unreviewed Community Swap (Pending)',
+      description: 'Submitted community listing awaiting moderator review; must never appear in public discovery.',
+      organizerName: 'Local Swap Crew',
+      externalUrl: 'https://example.org/pending-community-swap',
+      coverUrl: null,
+      ...at(melbToday, 9, '11:00', '13:00', 'Australia/Melbourne'),
+      timezone: 'Australia/Melbourne',
+      city: 'Melbourne',
+      suburb: 'Carlton',
+      venueName: 'Carlton Hall',
+      isFree: true,
+      priceSummary: 'Free',
+      moderationStatus: 'pending_review',
+      createdAt,
+      updatedAt: createdAt,
+    },
+  ];
 }
 
 function seedModule2Activities(now: Date, ago: (days: number, hours?: number) => string) {
@@ -324,6 +669,8 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       overallCapacity: 100,
       totalAllocated: 0,
       status: 'published',
+      acceptsStripe: false,
+      acceptsManualPayment: true,
       cancellationReason: null,
       cancelledAt: null,
       createdBy: 'usr_tom',
@@ -393,6 +740,8 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       overallCapacity: 12,
       totalAllocated: 0,
       status: 'published',
+      acceptsStripe: true,
+      acceptsManualPayment: true,
       cancellationReason: null,
       cancelledAt: null,
       createdBy: 'usr_ines',
@@ -485,9 +834,12 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       seriesEndsOn: null,
       dropInPriceCents: 3200,
       currency: 'AUD',
-      acceptsClassPass: false,
-      creditsRequired: null,
-      cancellationPolicySummary: '',
+      acceptsClassPass: true,
+      creditsRequired: 1,
+      lateCancelCutoffMinutes: 720,
+      lateCancelForfeitsCredit: true,
+      cancellationPolicySummary:
+        'Cancel at least 12 hours before class. Late cancellations forfeit 1 class credit; timely cancellations require host review before any credit return or refund.',
       status: 'active',
       createdBy: 'usr_maya',
       createdAt,
@@ -516,6 +868,8 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       currency: 'AUD',
       acceptsClassPass: false,
       creditsRequired: null,
+      lateCancelCutoffMinutes: null,
+      lateCancelForfeitsCredit: false,
       cancellationPolicySummary: '',
       status: 'active',
       createdBy: 'usr_maya',
@@ -545,6 +899,8 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       currency: 'AUD',
       acceptsClassPass: false,
       creditsRequired: null,
+      lateCancelCutoffMinutes: null,
+      lateCancelForfeitsCredit: false,
       cancellationPolicySummary: '',
       status: 'paused',
       createdBy: 'usr_maya',
@@ -574,6 +930,8 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       currency: 'AUD',
       acceptsClassPass: false,
       creditsRequired: null,
+      lateCancelCutoffMinutes: null,
+      lateCancelForfeitsCredit: false,
       cancellationPolicySummary: '',
       status: 'active',
       createdBy: 'usr_ines',

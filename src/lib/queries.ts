@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { useOutletContext } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
-import { api, type CategoryScope, type Workspace } from './backend';
+import { api, type CategoryScope, type DiscoveryFilters, type Workspace } from './backend';
 
 export function useMyHosts() {
   const { user } = useAuth();
@@ -59,6 +59,147 @@ export function usePublicHostSchedule(handle: string) {
     queryKey: ['public-host-schedule', handle],
     queryFn: () => api.listPublicHostSchedule(handle),
     enabled: !!handle,
+  });
+}
+
+export function useDiscoveryFacets() {
+  return useQuery({
+    queryKey: ['discovery-facets'],
+    queryFn: () => api.listDiscoveryFacets(),
+  });
+}
+
+export function usePublicDiscovery(filters: DiscoveryFilters) {
+  return useQuery({
+    queryKey: ['public-discovery', filters],
+    queryFn: () => api.listPublicDiscovery(filters),
+  });
+}
+
+export function usePublicEvent(eventId: string | undefined) {
+  return useQuery({
+    queryKey: ['public-event', eventId],
+    queryFn: () => api.getPublicEvent(eventId!),
+    enabled: !!eventId,
+  });
+}
+
+export function usePublicClassSeries(seriesId: string | undefined) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['public-class-series', seriesId, user?.id ?? 'anon'],
+    queryFn: () => api.getPublicClassSeries(seriesId!),
+    enabled: !!seriesId,
+  });
+}
+
+export function useMyEligibleClassPasses(seriesId: string | undefined, acceptsClassPass: boolean) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['eligible-class-passes', seriesId, user?.id],
+    queryFn: () => api.listMyEligibleClassPasses(seriesId!),
+    enabled: !!seriesId && !!user && acceptsClassPass,
+  });
+}
+
+export function usePublicExternalEvent(listingId: string | undefined) {
+  return useQuery({
+    queryKey: ['public-external-event', listingId],
+    queryFn: () => api.getPublicExternalEvent(listingId!),
+    enabled: !!listingId,
+  });
+}
+
+export function useHostFollowStatus(handle: string | undefined) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['host-follow', handle, user?.id ?? 'anon'],
+    queryFn: () => api.getHostFollowStatus(handle!),
+    enabled: !!handle,
+  });
+}
+
+export function useMyFollowedHosts() {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['my-followed-hosts', user?.id],
+    queryFn: () => api.listMyFollowedHosts(),
+    enabled: !!user,
+  });
+}
+
+export function useMyBookings() {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['my-bookings', user?.id],
+    queryFn: () => api.listMyBookings(),
+    enabled: !!user,
+  });
+}
+
+export function useMyBooking(bookingId: string | undefined) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['my-booking', bookingId, user?.id],
+    queryFn: () => api.getMyBooking(bookingId!),
+    enabled: !!bookingId && !!user,
+  });
+}
+
+export function useBookingManualInstructions(bookingId: string | undefined, enabled: boolean) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['booking-manual-instructions', bookingId, user?.id],
+    queryFn: () => api.getBookingManualPaymentInstructions(bookingId!),
+    enabled: !!bookingId && !!user && enabled,
+  });
+}
+
+export function useHostPaymentAccount(hostId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['host-payment-account', hostId],
+    queryFn: () => api.getHostPaymentAccount(hostId),
+    enabled: !!hostId && enabled,
+  });
+}
+
+export function useHostPayments(hostId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['host-payments', hostId],
+    queryFn: () => api.listHostPayments(hostId),
+    enabled: !!hostId && enabled,
+  });
+}
+
+export function useHostOfflineFees(hostId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['host-offline-fees', hostId],
+    queryFn: () => api.listHostOfflineFees(hostId),
+    enabled: !!hostId && enabled,
+  });
+}
+
+export function useHostFinancialSummary(hostId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['host-financial-summary', hostId],
+    queryFn: () => api.getHostFinancialSummary(hostId),
+    enabled: !!hostId && enabled,
+  });
+}
+
+export function useHostRefunds(hostId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['host-refunds', hostId],
+    queryFn: () => api.listHostRefunds(hostId),
+    enabled: !!hostId && enabled,
+  });
+}
+
+export function useHostDiscountCodes(hostId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['host-discount-codes', hostId],
+    queryFn: () => api.listHostDiscountCodes(hostId),
+    enabled: !!hostId && enabled,
   });
 }
 

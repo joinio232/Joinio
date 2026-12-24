@@ -1,18 +1,35 @@
 /**
- * Joinio Module 1 & Module 2 domain types.
+ * Joinio Module 1–4 domain types.
  *
- * Mirror the normalized PostgreSQL tables (migrations 0001..0005):
- *   users/profiles           -> auth.users + public.profiles
- *   hosts                    -> public.hosts
- *   memberships              -> public.host_memberships
- *   invitations              -> public.host_invitations
- *   audit                    -> public.host_audit_logs
- *   categories               -> public.categories
- *   events                   -> public.events
- *   eventTicketTypes         -> public.event_ticket_types
- *   classSeries              -> public.class_series
- *   classRecurrenceSlots     -> public.class_recurrence_slots
- *   classSessions            -> public.class_sessions
+ * Mirror the normalized PostgreSQL tables (migrations 0001..0007):
+ *   users/profiles              -> auth.users + public.profiles
+ *   hosts                       -> public.hosts
+ *   hostFollows                 -> public.host_follows
+ *   memberships                 -> public.host_memberships
+ *   invitations                 -> public.host_invitations
+ *   audit                       -> public.host_audit_logs
+ *   categories                  -> public.categories
+ *   events                      -> public.events
+ *   eventTicketTypes            -> public.event_ticket_types
+ *   externalEventListings       -> public.external_event_listings
+ *   classSeries                 -> public.class_series
+ *   classRecurrenceSlots        -> public.class_recurrence_slots
+ *   classSessions               -> public.class_sessions
+ *   classPassProducts           -> public.class_pass_products
+ *   classPassEligibleSeries     -> public.class_pass_eligible_series
+ *   participantClassPasses      -> public.participant_class_passes
+ *   classCreditLedgerEntries    -> public.class_credit_ledger_entries
+ *   hostParticipantRestrictions -> public.host_participant_restrictions
+ *   hostPaymentAccounts         -> public.host_payment_accounts
+ *   eventPlatformFeeRules       -> public.event_platform_fee_rules
+ *   discountCodes               -> public.discount_codes
+ *   discountRedemptions         -> public.discount_redemptions
+ *   bookings                    -> public.bookings
+ *   bookingItems                -> public.booking_items
+ *   payments                    -> public.payments
+ *   refunds                     -> public.refunds
+ *   offlinePlatformFeeRecords   -> public.offline_platform_fee_records
+ *   stripeWebhookEvents         -> public.stripe_webhook_events
  */
 
 import type { HostAction, PermissionOverrides } from './permissions';
@@ -41,8 +58,72 @@ export type HostColor = (typeof HOST_COLORS)[number];
 
 export type CategoryScope = 'event' | 'class' | 'both';
 export type EventStatus = 'draft' | 'published' | 'cancelled' | 'completed';
+export type ExternalModerationStatus = 'pending_review' | 'approved' | 'rejected' | 'expired';
 export type ClassSeriesStatus = 'active' | 'paused' | 'archived';
 export type ClassSessionStatus = 'scheduled' | 'cancelled' | 'completed';
+export type BookingTargetKind = 'event' | 'class';
+export type BookingStatus = 'pending_payment' | 'awaiting_manual_confirmation' | 'confirmed' | 'cancelled' | 'expired';
+export type BookingPaymentStatus =
+  | 'not_required'
+  | 'pending'
+  | 'awaiting_manual_confirmation'
+  | 'succeeded'
+  | 'failed'
+  | 'expired'
+  | 'cancelled';
+export type ClassPassStatus =
+  | 'pending_payment'
+  | 'active'
+  | 'exhausted'
+  | 'expired'
+  | 'refunded'
+  | 'voided';
+export type CreditLedgerEntryType =
+  | 'grant_purchase'
+  | 'redeem_booking'
+  | 'restore_cancellation'
+  | 'restore_host_cancelled'
+  | 'forfeit_late_cancel'
+  | 'forfeit_no_show'
+  | 'expire'
+  | 'refund_clawback'
+  | 'manual_adjustment';
+export type ClassSettlementMethod = 'free' | 'drop_in' | 'class_credit';
+export type CancellationCreditOutcome = 'none' | 'forfeited_late_cancel' | 'held_no_auto_restore';
+export type RestrictionType = 'booking_blocked' | 'manual_payment_blocked' | 'prepayment_required';
+export type RestrictionSourceReason = 'manual' | 'no_show_policy' | 'late_cancellation';
+export type RestrictionStatus = 'active' | 'lifted' | 'expired';
+export type DiscoveryItemKind = 'event' | 'class' | 'external';
+export type StripeOnboardingStatus = 'not_connected' | 'pending' | 'restricted' | 'enabled' | 'disconnected';
+export type PayIdIdentifierType = 'email' | 'phone' | 'abn';
+export type PaymentMethod = 'stripe_card' | 'cash' | 'payid';
+export type PaymentStatus =
+  | 'initiated'
+  | 'pending_customer_action'
+  | 'awaiting_manual_confirmation'
+  | 'succeeded'
+  | 'failed'
+  | 'expired'
+  | 'cancelled';
+export type RefundMethod = 'stripe_refund' | 'manual_cash' | 'manual_payid';
+export type RefundStatus = 'requested' | 'pending_provider' | 'succeeded' | 'failed' | 'cancelled';
+export type RefundReason = 'customer_cancelled' | 'host_cancelled' | 'duplicate' | 'dispute' | 'goodwill' | 'other';
+export type OfflineFeeStatus = 'accrued' | 'invoiced' | 'settled' | 'waived' | 'voided_refund';
+export type FeeAppliesTo = 'event' | 'class' | 'class_pass';
+export type FeeBasis = 'per_ticket' | 'per_booking';
+export type ZeroNetDiscountFeePolicy = 'pending_po_decision' | 'waive_fee' | 'charge_pre_discount_fee';
+export type DiscountFundingSource = 'host' | 'platform';
+export type DiscountType = 'percent' | 'fixed_amount';
+export type DiscountScopeType =
+  | 'all_eligible'
+  | 'events_only'
+  | 'classes_only'
+  | 'class_passes_only'
+  | 'specific_event'
+  | 'specific_class_series';
+export type DiscountRedemptionStatus = 'held' | 'applied' | 'reversed';
+export type PricingTierSnapshot = 'early_bird' | 'standard' | 'free' | 'class_pass';
+export type WebhookProcessingStatus = 'received' | 'processing' | 'processed' | 'ignored' | 'failed';
 export const RECURRENCE_FREQUENCIES = ['weekly', 'biweekly', 'monthly'] as const;
 export type RecurrenceFrequency = (typeof RECURRENCE_FREQUENCIES)[number];
 
@@ -145,6 +226,8 @@ export interface EventRecord {
   overallCapacity: number | null;
   totalAllocated: number;
   status: EventStatus;
+  acceptsStripe?: boolean;
+  acceptsManualPayment?: boolean;
   cancellationReason: string | null;
   cancelledAt: ISODate | null;
   createdBy: ID;
@@ -200,9 +283,13 @@ export interface ClassSeries {
   /** Integer minor units (cents). 0 = free drop-in. */
   dropInPriceCents: number;
   currency: string | null;
-  /** Module 3/4 compatibility flag; always false in Module 2. */
+  /** Module 3/4 flag indicating whether existing eligible class passes can be redeemed. */
   acceptsClassPass: boolean;
   creditsRequired: number | null;
+  /** Host-configurable late-cancel cutoff in minutes before session start; null = not configured. */
+  lateCancelCutoffMinutes: number | null;
+  /** When true and lateCancelCutoffMinutes is set, cancellations inside the cutoff forfeit credits. */
+  lateCancelForfeitsCredit: boolean;
   cancellationPolicySummary: string;
   status: ClassSeriesStatus;
   createdBy: ID;
@@ -279,7 +366,14 @@ export type AuditAction =
   | 'class_session.updated'
   | 'class_session.cancelled'
   | 'activity.scheduled'
-  | 'activity.cancelled';
+  | 'activity.cancelled'
+  | 'payment.settings_updated'
+  | 'payment.manual_confirmed'
+  | 'payment.stripe_confirmed'
+  | 'refund.recorded'
+  | 'refund.oversell_auto_requested'
+  | 'discount.upserted'
+  | 'discount.status_changed';
 
 export interface AuditEntry {
   id: ID;
@@ -311,11 +405,328 @@ export interface ResetToken {
   usedAt: ISODate | null;
 }
 
+export interface HostFollow {
+  hostId: ID;
+  userId: ID;
+  createdAt: ISODate;
+}
+
+export interface ExternalEventListing {
+  id: ID;
+  categoryId: ID;
+  title: string;
+  description: string;
+  organizerName: string;
+  /** Validated https:// URL where booking/registration happens off Joinio. */
+  externalUrl: string;
+  coverUrl: string | null;
+  startsAt: ISODate;
+  endsAt: ISODate;
+  timezone: string;
+  city: string;
+  suburb: string;
+  venueName: string;
+  isFree: boolean;
+  priceSummary: string;
+  moderationStatus: ExternalModerationStatus;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface ClassPassProduct {
+  id: ID;
+  hostId: ID;
+  title: string;
+  description: string;
+  creditsTotal: number;
+  priceCents: number;
+  currency: string | null;
+  validityDays: number | null;
+  appliesToAllSeries: boolean;
+  isActive: boolean;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface ClassPassEligibleSeries {
+  passProductId: ID;
+  classSeriesId: ID;
+  hostId: ID;
+}
+
+export interface ParticipantClassPass {
+  id: ID;
+  userId: ID;
+  hostId: ID;
+  passProductId: ID;
+  passTitleSnapshot: string;
+  creditsGranted: number;
+  creditsRemainingCached: number;
+  status: ClassPassStatus;
+  purchasedAt: ISODate;
+  activatedAt: ISODate | null;
+  expiresAt: ISODate | null;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface PassRefundHold {
+  id: ID;
+  classPassId: ID;
+  status: 'requested' | 'pending_provider' | 'succeeded' | 'failed' | 'cancelled';
+  creditsClawbackRequested: number | null;
+}
+
+export interface ClassCreditLedgerEntry {
+  id: ID;
+  classPassId: ID;
+  hostId: ID;
+  userId: ID;
+  entryType: CreditLedgerEntryType;
+  creditsDelta: number;
+  balanceAfter: number;
+  bookingItemId: ID | null;
+  actorUserId: ID | null;
+  idempotencyKey: string | null;
+  reason: string | null;
+  createdAt: ISODate;
+}
+
+export interface HostParticipantRestriction {
+  id: ID;
+  hostId: ID;
+  userId: ID;
+  restrictionType: RestrictionType;
+  sourceReason: RestrictionSourceReason;
+  status: RestrictionStatus;
+  startsAt: ISODate;
+  endsAt: ISODate | null;
+  participantReason: string;
+  /** Host-only note; must never be exposed to participants. */
+  internalNote: string;
+  createdByUserId: ID | null;
+  liftedAt: ISODate | null;
+  liftReason: string | null;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface HostPaymentAccount {
+  hostId: ID;
+  stripeAccountId: string | null;
+  stripeOnboardingStatus: StripeOnboardingStatus;
+  chargesEnabled: boolean;
+  payoutsEnabled: boolean;
+  detailsSubmitted: boolean;
+  defaultCurrency: string;
+  cashEnabled: boolean;
+  cashInstructions: string;
+  payidEnabled: boolean;
+  payidIdentifierType: PayIdIdentifierType | null;
+  payidIdentifier: string;
+  payidAccountName: string;
+  payidInstructions: string;
+  /** Unresolved PO decision: auto-expiry disabled unless Host explicitly enables it. */
+  manualPaymentAutoExpireEnabled: boolean;
+  manualPaymentHoldMinutes: number | null;
+  updatedAt: ISODate;
+}
+
+export interface EventPlatformFeeRule {
+  id: ID;
+  appliesTo: FeeAppliesTo;
+  currency: string;
+  feeBasis: FeeBasis;
+  minUnitPriceCents: number;
+  maxUnitPriceCents: number | null;
+  fixedFeeCents: number;
+  appliesToFreeBookings: boolean;
+  zeroNetDiscountPolicy: ZeroNetDiscountFeePolicy;
+  effectiveFrom: ISODate;
+  effectiveTo: ISODate | null;
+  isActive: boolean;
+  createdAt: ISODate;
+}
+
+export interface DiscountCode {
+  id: ID;
+  fundingSource: DiscountFundingSource;
+  ownerHostId: ID | null;
+  code: string;
+  discountType: DiscountType;
+  percentBps: number | null;
+  amountOffCents: number | null;
+  currency: string | null;
+  scopeType: DiscountScopeType;
+  targetHostId: ID | null;
+  targetEventId: ID | null;
+  targetClassSeriesId: ID | null;
+  maxRedemptions: number | null;
+  redemptionsCount: number;
+  maxRedemptionsPerUser: number | null;
+  startsAt: ISODate | null;
+  expiresAt: ISODate | null;
+  isActive: boolean;
+  createdByUserId: ID;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface DiscountRedemption {
+  id: ID;
+  discountCodeId: ID;
+  userId: ID;
+  bookingId: ID | null;
+  classPassId: ID | null;
+  fundingSourceSnapshot: DiscountFundingSource;
+  codeSnapshot: string;
+  discountAppliedCents: number;
+  status: DiscountRedemptionStatus;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface PaymentRecord {
+  id: ID;
+  hostId: ID;
+  userId: ID;
+  bookingId: ID | null;
+  classPassId: ID | null;
+  method: PaymentMethod;
+  status: PaymentStatus;
+  currency: string;
+  grossSubtotalCents: number;
+  hostDiscountCents: number;
+  platformDiscountCents: number;
+  amountDueCents: number;
+  platformFeeCents: number;
+  stripeApplicationFeeCents: number | null;
+  amountCapturedCents: number;
+  stripeConnectedAccountId: string | null;
+  stripeCheckoutSessionId: string | null;
+  stripePaymentIntentId: string | null;
+  stripeChargeId: string | null;
+  idempotencyKey: string;
+  manualReferenceNote: string | null;
+  confirmedAt: ISODate | null;
+  confirmedByUserId: ID | null;
+  expiresAt: ISODate | null;
+  failureReason: string | null;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface RefundRecord {
+  id: ID;
+  hostId: ID;
+  paymentId: ID;
+  bookingId: ID | null;
+  classPassId: ID | null;
+  requestedByUserId: ID;
+  refundMethod: RefundMethod;
+  status: RefundStatus;
+  amountCents: number;
+  platformFeeRefundedCents: number;
+  creditsClawbackRequested: number | null;
+  currency: string;
+  reason: RefundReason;
+  reasonDetail: string | null;
+  stripeRefundId: string | null;
+  failureReason: string | null;
+  processedAt: ISODate | null;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface OfflinePlatformFeeRecord {
+  id: ID;
+  hostId: ID;
+  bookingId: ID;
+  paymentId: ID | null;
+  feeSource: 'manual_payment' | 'zero_net_discount';
+  feeRuleId: ID | null;
+  feeAmountCents: number;
+  currency: string;
+  status: OfflineFeeStatus;
+  settlementReference: string | null;
+  notes: string | null;
+  recordedAt: ISODate;
+  settledAt: ISODate | null;
+  updatedByUserId: ID | null;
+}
+
+export interface StripeWebhookEventRecord {
+  id: ID;
+  stripeEventId: string;
+  eventType: string;
+  stripeAccountId: string | null;
+  apiVersion: string | null;
+  livemode: boolean;
+  payload: Record<string, unknown>;
+  processingStatus: WebhookProcessingStatus;
+  attempts: number;
+  lastError: string | null;
+  receivedAt: ISODate;
+  processedAt: ISODate | null;
+}
+
+export interface BookingRecord {
+  id: ID;
+  bookingReference: string;
+  idempotencyKey: string | null;
+  hostId: ID;
+  userId: ID;
+  targetKind: BookingTargetKind;
+  eventId: ID | null;
+  classSessionId: ID | null;
+  status: BookingStatus;
+  /** Payment state is kept strictly separate from booking status. */
+  paymentStatus: BookingPaymentStatus;
+  paymentMethod?: PaymentMethod | null;
+  discountAppliedCents?: number;
+  platformFeeCents?: number;
+  totalCents: number;
+  currency: string;
+  holdExpiresAt: ISODate | null;
+  cancelledAt: ISODate | null;
+  cancellationReason: string | null;
+  /** Tracks whether class-pass credits were forfeited or held without auto-restore on cancellation. */
+  cancellationCreditOutcome?: CancellationCreditOutcome;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface BookingItemRecord {
+  id: ID;
+  bookingId: ID;
+  itemKind: 'event_ticket' | 'class_spot';
+  eventId: ID | null;
+  ticketTypeId: ID | null;
+  ticketTypeNameSnapshot: string | null;
+  classSessionId: ID | null;
+  settlementMethod?: ClassSettlementMethod | 'event_ticket';
+  pricingTierSnapshot?: PricingTierSnapshot;
+  classPassId?: ID | null;
+  creditCostSnapshot?: number | null;
+  quantity: number;
+  unitPriceCentsSnapshot: number;
+  currency: string;
+  lineGrossCents: number;
+  hostDiscountCents?: number;
+  platformDiscountCents?: number;
+  lineNetDueCents?: number;
+  feeRuleId?: ID | null;
+  unitPlatformFeeCentsSnapshot?: number;
+  linePlatformFeeCentsSnapshot?: number;
+  createdAt: ISODate;
+}
+
 export interface Database {
   version: number;
   users: UserRecord[];
   profiles: Profile[];
   hosts: Host[];
+  hostFollows: HostFollow[];
   memberships: Membership[];
   invitations: Invitation[];
   audit: AuditEntry[];
@@ -324,9 +735,26 @@ export interface Database {
   categories: Category[];
   events: EventRecord[];
   eventTicketTypes: EventTicketType[];
+  externalEventListings: ExternalEventListing[];
   classSeries: ClassSeries[];
   classRecurrenceSlots: ClassRecurrenceSlot[];
   classSessions: ClassSession[];
+  classPassProducts: ClassPassProduct[];
+  classPassEligibleSeries: ClassPassEligibleSeries[];
+  participantClassPasses: ParticipantClassPass[];
+  passRefundHolds: PassRefundHold[];
+  classCreditLedgerEntries: ClassCreditLedgerEntry[];
+  hostParticipantRestrictions: HostParticipantRestriction[];
+  hostPaymentAccounts: HostPaymentAccount[];
+  eventPlatformFeeRules: EventPlatformFeeRule[];
+  discountCodes: DiscountCode[];
+  discountRedemptions: DiscountRedemption[];
+  bookings: BookingRecord[];
+  bookingItems: BookingItemRecord[];
+  payments: PaymentRecord[];
+  refunds: RefundRecord[];
+  offlinePlatformFeeRecords: OfflinePlatformFeeRecord[];
+  stripeWebhookEvents: StripeWebhookEventRecord[];
 }
 
 // ─── View models returned to the UI ──────────────────────────────────────────
@@ -506,6 +934,386 @@ export interface PublicScheduleItemView {
 export interface GenerateSessionsResult {
   created: ClassSession[];
   skippedCount: number;
+}
+
+// ─── Module 3: Discovery, Follow & Booking view models ───────────────────────
+
+export interface DiscoveryFilters {
+  city?: string;
+  suburb?: string;
+  categorySlug?: string;
+  kind?: DiscoveryItemKind | 'all';
+  query?: string;
+}
+
+export interface DiscoveryItemView {
+  itemKind: DiscoveryItemKind;
+  id: ID;
+  parentSeriesId: ID | null;
+  hostHandle: string | null;
+  hostName: string;
+  hostColor: HostColor | null;
+  hostLogoUrl: string | null;
+  categorySlug: string;
+  categoryName: string;
+  title: string;
+  description: string;
+  startsAt: ISODate;
+  endsAt: ISODate;
+  timezone: string;
+  city: string;
+  suburb: string;
+  location: string;
+  leader: string;
+  coverUrl: string | null;
+  capacity: number | null;
+  spotsRemaining: number | null;
+  priceSummary: string;
+  isFree: boolean;
+  externalUrl: string | null;
+}
+
+export interface DiscoveryFacets {
+  cities: string[];
+  suburbsByCity: Record<string, string[]>;
+  categories: Category[];
+}
+
+export interface PublicTicketTypeView {
+  id: ID;
+  name: string;
+  description: string;
+  priceCents: number;
+  currency: string;
+  earlyBirdActive: boolean;
+  earlyBirdPriceCents: number | null;
+  earlyBirdStartsAt: ISODate | null;
+  earlyBirdEndsAt: ISODate | null;
+  earlyBirdMaxQuantity: number | null;
+  earlyBirdRemaining: number | null;
+  effectiveUnitPriceCents: number;
+  capacity: number | null;
+  spotsRemaining: number | null;
+  minPerOrder: number;
+  maxPerOrder: number | null;
+  salesStartAt: ISODate | null;
+  salesEndAt: ISODate | null;
+  onSale: boolean;
+  saleState: 'on_sale' | 'upcoming' | 'ended' | 'sold_out';
+}
+
+export interface PublicEventDetailView {
+  id: ID;
+  title: string;
+  description: string;
+  coverUrl: string | null;
+  startsAt: ISODate;
+  endsAt: ISODate;
+  timezone: string;
+  city: string;
+  suburb: string;
+  venueName: string;
+  streetAddress: string;
+  organizerName: string;
+  overallCapacity: number | null;
+  spotsRemaining: number | null;
+  status: 'published';
+  category: Category;
+  host: HostSummary;
+  ticketTypes: PublicTicketTypeView[];
+  acceptsStripe: boolean;
+  acceptsManualPayment: boolean;
+  stripeReady: boolean;
+  cashEnabled: boolean;
+  payidEnabled: boolean;
+  hasStarted: boolean;
+  hasEnded: boolean;
+  isSoldOut: boolean;
+}
+
+export interface PublicClassSessionView {
+  id: ID;
+  startsAt: ISODate;
+  endsAt: ISODate;
+  durationMinutes: number;
+  timezone: string;
+  location: string;
+  leader: string;
+  effectiveCapacity: number | null;
+  spotsRemaining: number | null;
+  priceCents: number;
+  currency: string;
+  status: 'scheduled' | 'cancelled';
+  isPast: boolean;
+  isFull: boolean;
+  viewerHasActiveBooking: boolean;
+  viewerBookingId: ID | null;
+}
+
+export interface PublicClassSeriesDetailView {
+  id: ID;
+  title: string;
+  description: string;
+  coverUrl: string | null;
+  timezone: string;
+  defaultDurationMinutes: number;
+  defaultCapacity: number | null;
+  defaultLocation: string;
+  defaultLeader: string;
+  city: string;
+  suburb: string;
+  isRecurring: boolean;
+  recurrenceFrequency: RecurrenceFrequency | null;
+  recurrenceInterval: number | null;
+  seriesStartsOn: string | null;
+  seriesEndsOn: string | null;
+  dropInPriceCents: number;
+  currency: string;
+  acceptsClassPass: boolean;
+  creditsRequired: number | null;
+  lateCancelCutoffMinutes: number | null;
+  lateCancelForfeitsCredit: boolean;
+  cancellationPolicySummary: string;
+  category: Category;
+  host: HostSummary;
+  slots: Array<{
+    id: ID;
+    dayOfWeek: number;
+    localStartTime: string;
+    durationMinutesOverride: number | null;
+    locationOverride: string | null;
+    leaderOverride: string | null;
+  }>;
+  upcomingSessions: PublicClassSessionView[];
+}
+
+export interface ExternalEventDetailView {
+  id: ID;
+  category: Category;
+  title: string;
+  description: string;
+  organizerName: string;
+  externalUrl: string;
+  coverUrl: string | null;
+  startsAt: ISODate;
+  endsAt: ISODate;
+  timezone: string;
+  city: string;
+  suburb: string;
+  venueName: string;
+  isFree: boolean;
+  priceSummary: string;
+  hasEnded: boolean;
+}
+
+export interface HostFollowStatus {
+  followerCount: number;
+  isFollowing: boolean;
+}
+
+export interface FollowedHostView {
+  host: PublicHostView;
+  followedAt: ISODate;
+}
+
+export interface EligibleClassPassView {
+  id: ID;
+  passTitle: string;
+  creditsGranted: number;
+  creditsRemaining: number;
+  creditsRequired: number;
+  expiresAt: ISODate | null;
+  appliesToAllSeries: boolean;
+}
+
+export interface BookingItemView {
+  id: ID;
+  itemKind: 'event_ticket' | 'class_spot';
+  label: string;
+  settlementMethod: ClassSettlementMethod | 'event_ticket';
+  pricingTier?: PricingTierSnapshot;
+  classPassId: ID | null;
+  creditCostSnapshot: number | null;
+  quantity: number;
+  unitPriceCents: number;
+  currency: string;
+  lineTotalCents: number;
+  hostDiscountCents?: number;
+  platformDiscountCents?: number;
+  linePlatformFeeCents?: number;
+}
+
+export interface BookingDetailView {
+  id: ID;
+  bookingReference: string;
+  targetKind: BookingTargetKind;
+  eventId: ID | null;
+  classSessionId: ID | null;
+  parentSeriesId: ID | null;
+  status: BookingStatus;
+  paymentStatus: BookingPaymentStatus;
+  paymentId?: ID | null;
+  paymentMethod?: PaymentMethod | null;
+  stripeCheckoutSessionId?: string | null;
+  stripePaymentIntentId?: string | null;
+  subtotalCents?: number;
+  hostDiscountCents?: number;
+  platformDiscountCents?: number;
+  platformFeeCents?: number;
+  discountCode?: string | null;
+  feeDisclosure?: string;
+  totalCents: number;
+  currency: string;
+  usesClassPass: boolean;
+  creditsUsed: number;
+  holdExpiresAt: ISODate | null;
+  host: HostSummary;
+  title: string;
+  coverUrl: string | null;
+  startsAt: ISODate;
+  endsAt: ISODate;
+  timezone: string;
+  location: string;
+  city: string;
+  suburb: string;
+  cancellationPolicySummary: string;
+  lateCancelCutoffMinutes: number | null;
+  lateCancelForfeitsCredit: boolean;
+  isPastCancellationCutoff: boolean;
+  creditOutcome: CancellationCreditOutcome;
+  items: BookingItemView[];
+  canCancel: boolean;
+  createdAt: ISODate;
+  cancelledAt: ISODate | null;
+  cancellationReason: string | null;
+}
+
+// ─── Module 4: Payments, Pricing, Discounts & Refunds view models ────────────
+
+export interface EventPricingPreviewLine {
+  ticketTypeId: ID;
+  ticketTypeName: string;
+  pricingTier: PricingTierSnapshot;
+  quantity: number;
+  unitPriceCents: number;
+  lineGrossCents: number;
+  hostDiscountCents: number;
+  platformDiscountCents: number;
+  lineNetDueCents: number;
+  unitPlatformFeeCents: number;
+  linePlatformFeeCents: number;
+}
+
+export interface EventPricingPreviewView {
+  currency: string;
+  lines: EventPricingPreviewLine[];
+  grossSubtotalCents: number;
+  hostDiscountCents: number;
+  platformDiscountCents: number;
+  totalDiscountCents: number;
+  amountDueCents: number;
+  platformFeeCents: number;
+  discountCode: string | null;
+  discountFundingSource: DiscountFundingSource | null;
+  feeDisclosure: string;
+  offlineFeeNote: string | null;
+  hasZeroNetDecisionBlock: boolean;
+}
+
+export interface ManualPaymentInstructionsView {
+  bookingId: ID;
+  bookingReference: string;
+  method: 'cash' | 'payid';
+  amountDueCents: number;
+  currency: string;
+  cashInstructions: string | null;
+  payidIdentifierType: PayIdIdentifierType | null;
+  payidIdentifier: string | null;
+  payidAccountName: string | null;
+  payidInstructions: string | null;
+  holdExpiresAt: ISODate | null;
+  note: string;
+}
+
+export type HostPaymentAccountView = HostPaymentAccount;
+
+export interface HostPaymentView {
+  id: ID;
+  bookingId: ID | null;
+  bookingReference: string | null;
+  bookingStatus: BookingStatus | null;
+  eventTitle: string;
+  participantName: string;
+  participantEmail: string | null;
+  method: PaymentMethod;
+  status: PaymentStatus;
+  currency: string;
+  grossSubtotalCents: number;
+  hostDiscountCents: number;
+  platformDiscountCents: number;
+  amountDueCents: number;
+  amountCapturedCents: number;
+  platformFeeCents: number;
+  stripeApplicationFeeCents: number | null;
+  stripePaymentIntentId: string | null;
+  stripeCheckoutSessionId: string | null;
+  manualReferenceNote: string | null;
+  confirmedAt: ISODate | null;
+  confirmedByName: string | null;
+  failureReason: string | null;
+  refundedCents: number;
+  refundableCents: number;
+  createdAt: ISODate;
+}
+
+export interface RefundView {
+  id: ID;
+  paymentId: ID;
+  bookingId: ID | null;
+  bookingReference: string | null;
+  refundMethod: RefundMethod;
+  status: RefundStatus;
+  amountCents: number;
+  platformFeeRefundedCents: number;
+  currency: string;
+  reason: RefundReason;
+  reasonDetail: string | null;
+  stripeRefundId: string | null;
+  requestedByName: string;
+  failureReason: string | null;
+  processedAt: ISODate | null;
+  createdAt: ISODate;
+}
+
+export interface OfflineFeeView {
+  id: ID;
+  bookingId: ID;
+  bookingReference: string | null;
+  paymentId: ID | null;
+  feeSource: 'manual_payment' | 'zero_net_discount';
+  feeAmountCents: number;
+  currency: string;
+  status: OfflineFeeStatus;
+  settlementReference: string | null;
+  notes: string | null;
+  recordedAt: ISODate;
+  settledAt: ISODate | null;
+}
+
+export interface HostFinancialSummaryView {
+  currency: string;
+  stripeGrossCapturedCents: number;
+  stripePlatformFeeCents: number;
+  stripeRefundedCents: number;
+  manualGrossConfirmedCents: number;
+  manualRefundedCents: number;
+  awaitingManualCount: number;
+  awaitingManualCents: number;
+  offlineFeesAccruedCents: number;
+  offlineFeesSettledCents: number;
+  pendingRefundCount: number;
+  discountHostFundedCents: number;
+  discountPlatformFundedCents: number;
 }
 
 /** Legacy compatibility view for Module 1 schedule tests; derived from canonical events & class_sessions. */

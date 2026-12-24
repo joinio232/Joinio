@@ -1,5 +1,22 @@
 import type { HostAction } from './backend/permissions';
-import type { ActivityFocus, ClassSeriesStatus, ClassSessionStatus, EventStatus, HostRole, HostType, InvitableRole, RecurrenceFrequency } from './backend/types';
+import type {
+  ActivityFocus,
+  BookingPaymentStatus,
+  BookingStatus,
+  ClassSeriesStatus,
+  ClassSessionStatus,
+  DiscoveryItemKind,
+  EventStatus,
+  HostRole,
+  HostType,
+  InvitableRole,
+  OfflineFeeStatus,
+  PaymentMethod,
+  PaymentStatus,
+  RecurrenceFrequency,
+  RefundReason,
+  RefundStatus,
+} from './backend/types';
 
 export const ROLE_LABELS: Record<HostRole, string> = {
   owner: 'Owner',
@@ -74,6 +91,10 @@ export const PERMISSION_LABELS: Record<HostAction, { label: string; detail: stri
   'tickets.manage': { label: 'Configure event tickets', detail: 'Create and edit ticket tiers, prices and tier capacity.' },
   'classes.manage': { label: 'Manage classes & recurring series', detail: 'Create class offerings, define weekday schedules and pause or resume classes.' },
   'schedule.manage': { label: 'Manage individual sessions', detail: 'Generate, edit and cancel scheduled class sessions.' },
+  'payments.manual_confirm': { label: 'Confirm Cash & PayID payments', detail: 'Mark awaiting Cash or PayID bookings as paid and record manual payment notes.' },
+  'refunds.manage': { label: 'Manage refunds', detail: 'Submit Stripe refund requests and record manual Cash or PayID refunds.' },
+  'discounts.manage': { label: 'Manage discount codes', detail: 'Create and pause Host-funded promo codes scoped to this host.' },
+  'finance.view': { label: 'View payments & fee ledger', detail: 'Read Host payment records, refunds, accrued offline fees and financial summaries.' },
   'payments.settings': { label: 'Manage Stripe payment settings', detail: 'Only one person per host can hold this.' },
 };
 
@@ -104,3 +125,68 @@ export const RECURRENCE_FREQUENCY_LABELS: Record<RecurrenceFrequency, string> = 
 
 export const WEEKDAY_SHORT_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 export const WEEKDAY_FULL_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+export const DISCOVERY_KIND_LABELS: Record<DiscoveryItemKind, string> = {
+  event: 'Event',
+  class: 'Class',
+  external: 'External event',
+};
+
+export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
+  confirmed: 'Confirmed',
+  pending_payment: 'Pending payment',
+  awaiting_manual_confirmation: 'Awaiting confirmation',
+  cancelled: 'Cancelled',
+  expired: 'Expired',
+};
+
+export const BOOKING_PAYMENT_STATUS_LABELS: Record<BookingPaymentStatus, string> = {
+  not_required: 'No payment required',
+  pending: 'Payment pending',
+  awaiting_manual_confirmation: 'Awaiting manual confirmation',
+  succeeded: 'Paid',
+  failed: 'Payment failed',
+  expired: 'Payment expired',
+  cancelled: 'Payment cancelled',
+};
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  stripe_card: 'Card (Stripe)',
+  cash: 'Cash',
+  payid: 'PayID',
+};
+
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
+  initiated: 'Initiated',
+  pending_customer_action: 'Awaiting card checkout',
+  awaiting_manual_confirmation: 'Awaiting manual confirmation',
+  succeeded: 'Paid',
+  failed: 'Failed',
+  expired: 'Expired',
+  cancelled: 'Cancelled',
+};
+
+export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
+  requested: 'Requested',
+  pending_provider: 'Pending Stripe confirmation',
+  succeeded: 'Refunded',
+  failed: 'Refund failed',
+  cancelled: 'Cancelled',
+};
+
+export const REFUND_REASON_LABELS: Record<RefundReason, string> = {
+  customer_cancelled: 'Participant cancelled',
+  host_cancelled: 'Host cancelled',
+  duplicate: 'Duplicate / oversell recovery',
+  dispute: 'Dispute',
+  goodwill: 'Goodwill',
+  other: 'Other',
+};
+
+export const OFFLINE_FEE_STATUS_LABELS: Record<OfflineFeeStatus, string> = {
+  accrued: 'Accrued (not deducted)',
+  invoiced: 'Invoiced',
+  settled: 'Settled',
+  waived: 'Waived',
+  voided_refund: 'Voided (refund)',
+};

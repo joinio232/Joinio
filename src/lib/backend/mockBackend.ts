@@ -1,5 +1,5 @@
 /**
- * Mock backend for Joinio Module 1.
+ * Mock backend for Joinio Modules 1–4 (demo localStorage layer; NOT live Supabase or real Stripe).
  *
  * This class plays the role of the server. The UI never touches stored records
  * directly: every call goes through a method here that checks the session and the
@@ -30,20 +30,46 @@ import {
   type ActivityView,
   type AuditAction,
   type AuditView,
+  type BookingDetailView,
+  type BookingItemRecord,
+  type BookingItemView,
+  type BookingPaymentStatus,
+  type BookingRecord,
+  type BookingStatus,
+  type CancellationCreditOutcome,
   type Category,
   type CategoryScope,
+  type ClassCreditLedgerEntry,
   type ClassRecurrenceSlot,
   type ClassSeries,
   type ClassSeriesStatus,
   type ClassSeriesView,
   type ClassSession,
+  type ClassSettlementMethod,
   type Database,
+  type DiscountCode,
+  type DiscountRedemption,
+  type DiscountScopeType,
+  type DiscountType,
+  type DiscoveryFacets,
+  type DiscoveryFilters,
+  type DiscoveryItemView,
+  type EligibleClassPassView,
+  type EventPricingPreviewLine,
+  type EventPricingPreviewView,
   type EventRecord,
   type EventTicketType,
   type EventView,
+  type ExternalEventDetailView,
+  type FollowedHostView,
   type GenerateSessionsResult,
   type Host,
   type HostColor,
+  type HostFinancialSummaryView,
+  type HostFollowStatus,
+  type HostPaymentAccount,
+  type HostPaymentAccountView,
+  type HostPaymentView,
   type HostSummary,
   type HostType,
   type ID,
@@ -52,13 +78,30 @@ import {
   type InvitationReview,
   type InvitationStatus,
   type InvitationView,
+  type ManualPaymentInstructionsView,
   type Membership,
   type MyHost,
   type MyInvitation,
+  type OfflineFeeView,
+  type OfflinePlatformFeeRecord,
   type OutboxEmail,
+  type ParticipantClassPass,
+  type PayIdIdentifierType,
+  type PaymentMethod,
+  type PaymentRecord,
+  type PricingTierSnapshot,
+  type PublicClassSeriesDetailView,
+  type PublicClassSessionView,
+  type PublicEventDetailView,
   type PublicHostView,
   type PublicScheduleItemView,
+  type PublicTicketTypeView,
   type RecurrenceFrequency,
+  type RefundMethod,
+  type RefundReason,
+  type RefundRecord,
+  type RefundStatus,
+  type RefundView,
   type ScheduleItemView,
   type SessionUser,
   type TeamMember,
@@ -66,6 +109,16 @@ import {
   type Workspace,
 } from './types';
 import { ROLE_LABELS } from '../labels';
+import {
+  STRIPE_FEE_DISCLOSURE,
+  calculateDiscountTotalCents,
+  computeLinePlatformFeeCents,
+  distributeDiscountAcrossLines,
+  earlyBirdRemaining,
+  isEarlyBirdActive,
+  resolveEventFeeRule,
+  splitTicketQuantityByTier,
+} from '../pricing';
 import {
   addDaysDateStr,
   diffDaysDateStr,
@@ -180,6 +233,8 @@ export interface CreateEventInput {
   streetAddress?: string;
   organizerName?: string;
   overallCapacity?: number | null;
+  acceptsStripe?: boolean;
+  acceptsManualPayment?: boolean;
 }
 
 export type UpdateEventInput = Partial<CreateEventInput>;
@@ -192,6 +247,10 @@ export interface UpsertTicketTypeInput {
   /** Integer minor units (cents). 0 = free. */
   priceCents: number;
   currency?: string | null;
+  earlyBirdPriceCents?: number | null;
+  earlyBirdStartsAt?: string | null;
+  earlyBirdEndsAt?: string | null;
+  earlyBirdMaxQuantity?: number | null;
   capacity?: number | null;
   minPerOrder?: number;
   maxPerOrder?: number | null;
@@ -219,6 +278,10 @@ export interface CreateClassSeriesInput {
   seriesEndsOn?: string | null;
   dropInPriceCents?: number;
   currency?: string | null;
+  acceptsClassPass?: boolean;
+  creditsRequired?: number | null;
+  lateCancelCutoffMinutes?: number | null;
+  lateCancelForfeitsCredit?: boolean;
   cancellationPolicySummary?: string;
 }
 
@@ -242,6 +305,147 @@ export interface CreateClassSessionInput {
 }
 
 export type UpdateClassSessionInput = Partial<CreateClassSessionInput>;
+
+export interface EventTicketLineInput {
+  ticketTypeId: ID;
+  quantity: number;
+}
+
+export interface CreateEventBookingInput {
+  eventId: ID;
+  ticketLines: EventTicketLineInput[];
+  paymentMethod?: PaymentMethod;
+  discountCode?: string;
+  idempotencyKey?: string;
+}
+
+export interface PreviewEventPricingInput {
+  eventId: ID;
+  ticketLines: EventTicketLineInput[];
+  paymentMethod?: PaymentMethod;
+  discountCode?: string;
+}
+
+export interface HostPaymentAccountPatch {
+  cashEnabled?: boolean;
+  cashInstructions?: string;
+  payidEnabled?: boolean;
+  payidIdentifierType?: PayIdIdentifierType | null;
+  payidIdentifier?: string;
+  payidAccountName?: string;
+  payidInstructions?: string;
+  manualPaymentAutoExpireEnabled?: boolean;
+  manualPaymentHoldMinutes?: number | null;
+}
+
+export interface RequestRefundInput {
+  paymentId: ID;
+  amountCents: number;
+  platformFeeRefundedCents?: number;
+  reason: RefundReason;
+  reasonDetail?: string;
+}
+
+export interface UpsertDiscountCodeInput {
+  id?: ID;
+  code: string;
+  discountType: DiscountType;
+  percentBps?: number | null;
+  amountOffCents?: number | null;
+  currency?: string | null;
+  scopeType: Extract<DiscountScopeType, 'all_eligible' | 'events_only' | 'specific_event'>;
+  targetEventId?: ID | null;
+  maxRedemptions?: number | null;
+  maxRedemptionsPerUser?: number | null;
+  startsAt?: string | null;
+  expiresAt?: string | null;
+  isActive?: boolean;
+}
+
+export interface StripeWebhookPayload {
+  id: string;
+  type:
+    | 'checkout.session.completed'
+    | 'checkout.session.expired'
+    | 'payment_intent.succeeded'
+    | 'payment_intent.payment_failed'
+    | 'refund.updated'
+    | 'charge.refunded';
+  account?: string | null;
+  api_version?: string | null;
+  livemode: boolean;
+  data: {
+    object: Record<string, unknown>;
+  };
+}
+
+export const DEMO_WEBHOOK_SECRET = 'whsec_joinio_local_demo_only';
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function constantTimeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+/**
+ * Signs a raw webhook payload using Stripe's `t=<ts>,v1=<hex>` HMAC-SHA256 format via Web Crypto.
+ * Test-mode helper matching Supabase Edge Function verification logic.
+ */
+export async function signStripeWebhookPayload(
+  rawBody: string,
+  secret: string,
+  timestampSec = Math.floor(Date.now() / 1000),
+): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, enc.encode(`${timestampSec}.${rawBody}`));
+  return `t=${timestampSec},v1=${bytesToHex(new Uint8Array(mac))}`;
+}
+
+/**
+ * Verifies Stripe's `Stripe-Signature` header (HMAC-SHA256 + timestamp tolerance) via Web Crypto.
+ */
+export async function verifyStripeWebhookSignature(
+  rawBody: string,
+  signatureHeader: string,
+  secret: string,
+  nowSec = Math.floor(Date.now() / 1000),
+  toleranceSec = 300,
+): Promise<boolean> {
+  if (!secret || !signatureHeader) return false;
+  const parts = signatureHeader.split(',').map((p) => p.trim());
+  const tsPart = parts.find((p) => p.startsWith('t='))?.slice(2);
+  const v1Sigs = parts.filter((p) => p.startsWith('v1=')).map((p) => p.slice(3).toLowerCase());
+  if (!tsPart || v1Sigs.length === 0) return false;
+  const ts = Number(tsPart);
+  if (!Number.isInteger(ts) || Math.abs(nowSec - ts) > toleranceSec) return false;
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, enc.encode(`${tsPart}.${rawBody}`));
+  const expected = bytesToHex(new Uint8Array(mac)).toLowerCase();
+  return v1Sigs.some((sig) => constantTimeEqualHex(sig, expected));
+}
+
+export interface CreateClassBookingInput {
+  classSessionId: ID;
+  /** 'free' | 'drop_in' | 'class_credit'. Inferred as 'class_credit' if classPassId is supplied without settlement. */
+  settlement?: ClassSettlementMethod;
+  classPassId?: ID;
+  idempotencyKey?: string;
+}
+
+const ACTIVE_BOOKING_STATUSES: ReadonlySet<BookingStatus> = new Set([
+  'pending_payment',
+  'awaiting_manual_confirmation',
+  'confirmed',
+]);
 
 const DB_KEY = 'joinio.demo.db';
 const SESSION_KEY = 'joinio.demo.session';
@@ -309,28 +513,91 @@ export class MockBackend {
       try {
         const parsed = JSON.parse(raw) as Partial<Database> & { version?: number };
         if (parsed.version === DB_VERSION) return parsed as Database;
-        // Migrate v4 / v5 / v6 localStorage data to v7 normalized schema without discarding accounts or hosts.
-        if (parsed.version === 4 || parsed.version === 5 || parsed.version === 6) {
+        // Migrate v4..v9 localStorage data to v10 schema without discarding accounts, hosts, events, classes or bookings.
+        if (
+          parsed.version === 4 ||
+          parsed.version === 5 ||
+          parsed.version === 6 ||
+          parsed.version === 7 ||
+          parsed.version === 8 ||
+          parsed.version === 9
+        ) {
           const seeded = createSeed(this.clock());
+          const existingAccounts = new Map((parsed.hostPaymentAccounts ?? []).map((a) => [a.hostId, a]));
+          const seededAccounts = new Map(seeded.hostPaymentAccounts.map((a) => [a.hostId, a]));
+          const hosts = (parsed.hosts ?? seeded.hosts).map((h) => ({
+            ...h,
+            timezone: h.timezone || 'Australia/Melbourne',
+          }));
+          const nowIso = this.nowIso();
+          const hostPaymentAccounts: HostPaymentAccount[] = hosts.map((h) => {
+            const prev = existingAccounts.get(h.id);
+            if (prev) return prev;
+            const sAcc = seededAccounts.get(h.id);
+            if (sAcc) return sAcc;
+            return {
+              hostId: h.id,
+              stripeAccountId: null,
+              stripeOnboardingStatus: 'not_connected',
+              chargesEnabled: false,
+              payoutsEnabled: false,
+              detailsSubmitted: false,
+              defaultCurrency: 'AUD',
+              cashEnabled: true,
+              cashInstructions: '',
+              payidEnabled: false,
+              payidIdentifierType: null,
+              payidIdentifier: '',
+              payidAccountName: '',
+              payidInstructions: '',
+              manualPaymentAutoExpireEnabled: false,
+              manualPaymentHoldMinutes: null,
+              updatedAt: nowIso,
+            };
+          });
           const migrated: Database = {
             version: DB_VERSION,
             users: parsed.users ?? seeded.users,
             profiles: parsed.profiles ?? seeded.profiles,
-            hosts: (parsed.hosts ?? seeded.hosts).map((h) => ({
-              ...h,
-              timezone: h.timezone || 'Australia/Melbourne',
-            })),
+            hosts,
+            hostFollows: parsed.hostFollows ?? seeded.hostFollows,
             memberships: parsed.memberships ?? seeded.memberships,
             invitations: parsed.invitations ?? seeded.invitations,
             audit: parsed.audit ?? seeded.audit,
             outbox: parsed.outbox ?? seeded.outbox,
             resetTokens: parsed.resetTokens ?? [],
-            categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
-            events: seeded.events,
-            eventTicketTypes: seeded.eventTicketTypes,
-            classSeries: seeded.classSeries,
-            classRecurrenceSlots: seeded.classRecurrenceSlots,
-            classSessions: seeded.classSessions,
+            categories: parsed.categories && parsed.categories.length > 0 ? parsed.categories : DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+            events: parsed.events ?? seeded.events,
+            eventTicketTypes: parsed.eventTicketTypes ?? seeded.eventTicketTypes,
+            externalEventListings: parsed.externalEventListings ?? seeded.externalEventListings,
+            classSeries: (parsed.classSeries ?? seeded.classSeries).map((cs) => ({
+              ...cs,
+              acceptsClassPass: cs.acceptsClassPass ?? false,
+              creditsRequired: cs.creditsRequired ?? null,
+              lateCancelCutoffMinutes: cs.lateCancelCutoffMinutes ?? null,
+              lateCancelForfeitsCredit: cs.lateCancelForfeitsCredit ?? false,
+            })),
+            classRecurrenceSlots: parsed.classRecurrenceSlots ?? seeded.classRecurrenceSlots,
+            classSessions: parsed.classSessions ?? seeded.classSessions,
+            classPassProducts: parsed.classPassProducts ?? seeded.classPassProducts,
+            classPassEligibleSeries: parsed.classPassEligibleSeries ?? seeded.classPassEligibleSeries,
+            participantClassPasses: parsed.participantClassPasses ?? seeded.participantClassPasses,
+            passRefundHolds: parsed.passRefundHolds ?? [],
+            classCreditLedgerEntries: parsed.classCreditLedgerEntries ?? seeded.classCreditLedgerEntries,
+            hostParticipantRestrictions: parsed.hostParticipantRestrictions ?? [],
+            hostPaymentAccounts,
+            eventPlatformFeeRules:
+              parsed.eventPlatformFeeRules && parsed.eventPlatformFeeRules.length > 0
+                ? parsed.eventPlatformFeeRules
+                : seeded.eventPlatformFeeRules,
+            discountCodes: parsed.discountCodes ?? seeded.discountCodes,
+            discountRedemptions: parsed.discountRedemptions ?? [],
+            bookings: parsed.bookings ?? [],
+            bookingItems: parsed.bookingItems ?? [],
+            payments: parsed.payments ?? [],
+            refunds: parsed.refunds ?? [],
+            offlinePlatformFeeRecords: parsed.offlinePlatformFeeRecords ?? [],
+            stripeWebhookEvents: parsed.stripeWebhookEvents ?? [],
           };
           this.store.setItem(DB_KEY, JSON.stringify(migrated));
           return migrated;
@@ -342,6 +609,42 @@ export class MockBackend {
     const seeded = createSeed(this.clock());
     this.store.setItem(DB_KEY, JSON.stringify(seeded));
     return seeded;
+  }
+
+  /**
+   * Re-reads the backing store if another instance wrote a newer snapshot since our last commit.
+   *
+   * IMPORTANT LIMITATION: localStorage has NO transactions, NO compare-and-swap, and NO row locks.
+   * Calling syncFromStore() before commit() alone does NOT prevent race conditions or overselling
+   * across simultaneous browser tabs. True ACID multi-user/multi-device concurrency safety requires
+   * PostgreSQL/Supabase RPCs (SELECT ... FOR UPDATE + CHECK constraints).
+   */
+  private syncFromStore() {
+    const raw = this.store.getItem(DB_KEY);
+    if (!raw || raw === this.persisted) return;
+    try {
+      const parsed = JSON.parse(raw) as Database;
+      if (parsed.version === DB_VERSION) {
+        this.db = parsed;
+        this.persisted = raw;
+      }
+    } catch {
+      /* ignore corrupted concurrent read and keep last valid snapshot */
+    }
+  }
+
+  /**
+   * Best-effort same-origin serialization using the browser Web Locks API when available.
+   * Falls back to a single-event-loop synchronous execution when navigator.locks is unavailable
+   * (e.g. Node/Vitest or older browsers). Even with Web Locks, client-side storage is NOT durable,
+   * NOT tamper-proof, and NOT safe across separate devices/browsers.
+   */
+  private async withStorageLock<T>(fn: () => T): Promise<T> {
+    const locks = typeof globalThis !== 'undefined' ? (globalThis as { navigator?: { locks?: { request: <R>(name: string, options: { mode: 'exclusive' }, cb: () => Promise<R>) => Promise<R> } } }).navigator?.locks : undefined;
+    if (locks && typeof locks.request === 'function') {
+      return locks.request(DB_KEY, { mode: 'exclusive' }, async () => fn());
+    }
+    return fn();
   }
 
   /**
@@ -422,6 +725,17 @@ export class MockBackend {
       throw new ApiError('forbidden', "You don't have permission to do that for this host.");
     }
     return { user, host, membership };
+  }
+
+  private authoriseAny(hostId: ID, actions: readonly HostAction[]) {
+    const user = this.requireUser();
+    const host = this.db.hosts.find((h) => h.id === hostId);
+    const membership = host ? this.liveMembership(host.id, user.id) : undefined;
+    const holderId = host ? this.paymentSettingsHolder(host) : null;
+    if (!host || !membership || !actions.some((a) => can(membership, holderId, a))) {
+      throw new ApiError('forbidden', "You don't have permission to do that for this host.");
+    }
+    return { user, host, membership, holderId };
   }
 
   private effectiveStatus(inv: Invitation): InvitationStatus {
@@ -720,6 +1034,7 @@ export class MockBackend {
       createdAt: now,
       updatedAt: now,
     });
+    this.ensureHostPaymentAccount(host.id);
     this.audit(host.id, user.id, 'host.created', host.name);
     this.commit();
     return this.summary(host);
@@ -1095,17 +1410,6 @@ export class MockBackend {
 
   // ─── Categories & Validation Helpers (Module 2) ─────────────────────────────
 
-  private authoriseAny(hostId: ID, actions: readonly HostAction[]) {
-    const user = this.requireUser();
-    const host = this.db.hosts.find((h) => h.id === hostId);
-    const membership = host ? this.liveMembership(host.id, user.id) : undefined;
-    const holder = host ? this.paymentSettingsHolder(host) : null;
-    if (!host || !membership || !actions.some((action) => can(membership, holder, action))) {
-      throw new ApiError('forbidden', "You don't have permission to do that for this host.");
-    }
-    return { user, host, membership };
-  }
-
   private categoryById(categoryId: ID): Category {
     return (
       this.db.categories.find((c) => c.id === categoryId) ??
@@ -1234,6 +1538,7 @@ export class MockBackend {
     errors.throwIfAny();
 
     const now = this.nowIso();
+    const acc = this.ensureHostPaymentAccount(hostId);
     const ev: EventRecord = {
       id: uid('evt'),
       hostId,
@@ -1252,6 +1557,8 @@ export class MockBackend {
       overallCapacity,
       totalAllocated: 0,
       status: 'draft',
+      acceptsStripe: input.acceptsStripe ?? (acc.stripeOnboardingStatus === 'enabled' && acc.chargesEnabled),
+      acceptsManualPayment: input.acceptsManualPayment ?? true,
       cancellationReason: null,
       cancelledAt: null,
       createdBy: user.id,
@@ -1351,6 +1658,9 @@ export class MockBackend {
       streetAddress: nextAddress,
       organizerName: nextOrg,
       overallCapacity: nextOverallCap,
+      acceptsStripe: patch.acceptsStripe !== undefined ? patch.acceptsStripe : ev.acceptsStripe,
+      acceptsManualPayment:
+        patch.acceptsManualPayment !== undefined ? patch.acceptsManualPayment : ev.acceptsManualPayment,
       updatedAt: this.nowIso(),
     });
 
@@ -1427,6 +1737,56 @@ export class MockBackend {
     const isActive = input.isActive ?? existing?.isActive ?? true;
     const sortOrder = input.sortOrder ?? existing?.sortOrder ?? this.db.eventTicketTypes.filter((t) => t.eventId === ev.id).length;
 
+    const ebPrice =
+      input.earlyBirdPriceCents === undefined ? (existing?.earlyBirdPriceCents ?? null) : input.earlyBirdPriceCents;
+    const ebStartsAt =
+      ebPrice === null
+        ? null
+        : input.earlyBirdStartsAt === undefined
+          ? (existing?.earlyBirdStartsAt ?? null)
+          : input.earlyBirdStartsAt;
+    const ebEndsAt =
+      ebPrice === null
+        ? null
+        : input.earlyBirdEndsAt === undefined
+          ? (existing?.earlyBirdEndsAt ?? null)
+          : input.earlyBirdEndsAt;
+    const ebMaxQty =
+      ebPrice === null
+        ? null
+        : input.earlyBirdMaxQuantity === undefined
+          ? (existing?.earlyBirdMaxQuantity ?? null)
+          : input.earlyBirdMaxQuantity;
+
+    if (ebPrice !== null) {
+      if (!Number.isInteger(ebPrice) || ebPrice < 0) {
+        errors.add('earlyBirdPriceCents', 'Early Bird price must be a non-negative whole number of cents.');
+      } else if (ebPrice >= input.priceCents) {
+        errors.add('earlyBirdPriceCents', 'Early Bird price must be lower than the standard ticket price.');
+      }
+      if (ebStartsAt && Number.isNaN(Date.parse(ebStartsAt))) {
+        errors.add('earlyBirdStartsAt', 'Enter a valid Early Bird start date and time.');
+      }
+      if (ebEndsAt && Number.isNaN(Date.parse(ebEndsAt))) {
+        errors.add('earlyBirdEndsAt', 'Enter a valid Early Bird end date and time.');
+      }
+      if (ebStartsAt && ebEndsAt && !Number.isNaN(Date.parse(ebStartsAt)) && !Number.isNaN(Date.parse(ebEndsAt)) && Date.parse(ebEndsAt) <= Date.parse(ebStartsAt)) {
+        errors.add('earlyBirdEndsAt', 'Early Bird end time must be after start time.');
+      }
+      if (ebMaxQty !== null) {
+        if (!Number.isInteger(ebMaxQty) || ebMaxQty < 1) {
+          errors.add('earlyBirdMaxQuantity', 'Early Bird quantity cap must be a whole number of at least 1.');
+        } else if (capacity !== null && ebMaxQty > capacity) {
+          errors.add('earlyBirdMaxQuantity', 'Early Bird quantity cap cannot exceed ticket capacity.');
+        } else if (existing) {
+          const soldEb = this.soldEarlyBirdQty(existing);
+          if (ebMaxQty < soldEb) {
+            errors.add('earlyBirdMaxQuantity', `Early Bird cap cannot be below already booked Early Bird tickets (${soldEb}).`);
+          }
+        }
+      }
+    }
+
     const now = this.nowIso();
     const candidate: EventTicketType = {
       id: existing?.id ?? uid('tkt'),
@@ -1436,10 +1796,10 @@ export class MockBackend {
       sortOrder,
       priceCents: input.priceCents,
       currency,
-      earlyBirdPriceCents: existing?.earlyBirdPriceCents ?? null,
-      earlyBirdStartsAt: existing?.earlyBirdStartsAt ?? null,
-      earlyBirdEndsAt: existing?.earlyBirdEndsAt ?? null,
-      earlyBirdMaxQuantity: existing?.earlyBirdMaxQuantity ?? null,
+      earlyBirdPriceCents: ebPrice,
+      earlyBirdStartsAt: ebStartsAt ? new Date(ebStartsAt).toISOString() : null,
+      earlyBirdEndsAt: ebEndsAt ? new Date(ebEndsAt).toISOString() : null,
+      earlyBirdMaxQuantity: ebMaxQty,
       capacity,
       quantityAllocated: existing?.quantityAllocated ?? 0,
       minPerOrder,
@@ -1677,6 +2037,25 @@ export class MockBackend {
           : 'AUD';
     if (currency !== null && !/^[A-Z]{3}$/.test(currency)) errors.add('currency', 'Use a valid 3-letter currency code.');
 
+    const acceptsClassPass = input.acceptsClassPass ?? false;
+    const creditsRequired = acceptsClassPass ? (input.creditsRequired ?? null) : null;
+    if (acceptsClassPass && (creditsRequired === null || !Number.isInteger(creditsRequired) || creditsRequired < 1)) {
+      errors.add('creditsRequired', 'Enter a positive whole number of credits required when accepting class passes.');
+    }
+
+    const lateCancelCutoffMinutes =
+      input.lateCancelCutoffMinutes === undefined ? null : input.lateCancelCutoffMinutes;
+    if (
+      lateCancelCutoffMinutes !== null &&
+      (!Number.isInteger(lateCancelCutoffMinutes) || lateCancelCutoffMinutes < 0)
+    ) {
+      errors.add('lateCancelCutoffMinutes', 'Cancellation cutoff must be a non-negative whole number of minutes.');
+    }
+    const lateCancelForfeitsCredit = input.lateCancelForfeitsCredit ?? false;
+    if (lateCancelForfeitsCredit && lateCancelCutoffMinutes === null) {
+      errors.add('lateCancelForfeitsCredit', 'Set a cancellation cutoff before enabling credit forfeiture.');
+    }
+
     const cancellationPolicySummary = (input.cancellationPolicySummary ?? '').trim();
     if (cancellationPolicySummary.length > EVENT_LIMITS.policySummaryMax) {
       errors.add('cancellationPolicySummary', `Keep this under ${EVENT_LIMITS.policySummaryMax} characters.`);
@@ -1707,8 +2086,10 @@ export class MockBackend {
       seriesEndsOn,
       dropInPriceCents,
       currency,
-      acceptsClassPass: false,
-      creditsRequired: null,
+      acceptsClassPass,
+      creditsRequired,
+      lateCancelCutoffMinutes,
+      lateCancelForfeitsCredit,
       cancellationPolicySummary,
       status: 'active',
       createdBy: user.id,
@@ -1788,6 +2169,30 @@ export class MockBackend {
     const nextCurrency = patch.currency !== undefined ? patch.currency?.trim().toUpperCase() || null : series.currency;
     if (nextPrice > 0 && !nextCurrency) errors.add('currency', 'Paid classes require a currency.');
 
+    const nextAcceptsClassPass = patch.acceptsClassPass ?? series.acceptsClassPass;
+    const nextCreditsRequired = nextAcceptsClassPass
+      ? (patch.creditsRequired !== undefined ? patch.creditsRequired : series.creditsRequired)
+      : null;
+    if (
+      nextAcceptsClassPass &&
+      (nextCreditsRequired === null || !Number.isInteger(nextCreditsRequired) || nextCreditsRequired < 1)
+    ) {
+      errors.add('creditsRequired', 'Enter a positive whole number of credits required when accepting class passes.');
+    }
+
+    const nextLateCancelCutoff =
+      patch.lateCancelCutoffMinutes !== undefined ? patch.lateCancelCutoffMinutes : series.lateCancelCutoffMinutes;
+    if (
+      nextLateCancelCutoff !== null &&
+      (!Number.isInteger(nextLateCancelCutoff) || nextLateCancelCutoff < 0)
+    ) {
+      errors.add('lateCancelCutoffMinutes', 'Cancellation cutoff must be a non-negative whole number of minutes.');
+    }
+    const nextLateCancelForfeits = patch.lateCancelForfeitsCredit ?? series.lateCancelForfeitsCredit;
+    if (nextLateCancelForfeits && nextLateCancelCutoff === null) {
+      errors.add('lateCancelForfeitsCredit', 'Set a cancellation cutoff before enabling credit forfeiture.');
+    }
+
     if (patch.coverUrl !== undefined) this.validateCoverImage(errors, 'coverUrl', patch.coverUrl);
 
     errors.throwIfAny();
@@ -1814,6 +2219,10 @@ export class MockBackend {
       seriesEndsOn: nextEndsOn,
       dropInPriceCents: nextPrice,
       currency: nextCurrency,
+      acceptsClassPass: nextAcceptsClassPass,
+      creditsRequired: nextCreditsRequired,
+      lateCancelCutoffMinutes: nextLateCancelCutoff,
+      lateCancelForfeitsCredit: nextLateCancelForfeits,
       cancellationPolicySummary: patch.cancellationPolicySummary !== undefined ? patch.cancellationPolicySummary.trim() : series.cancellationPolicySummary,
       updatedAt: nowIso,
     });
@@ -2465,6 +2874,2503 @@ export class MockBackend {
     return out.sort((a, b) => a.startsAt.localeCompare(b.startsAt)).slice(0, 150);
   }
 
+  // ─── Module 3: Discovery, Public Details, Follow & Booking ─────────────────
+
+  private isSafeHttpsUrl(raw: string): boolean {
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }
+
+  private generateBookingReference(): string {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const code = `JN-${crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()}`;
+      if (!this.db.bookings.some((b) => b.bookingReference === code)) return code;
+    }
+    return `JN-${Date.now().toString(36).toUpperCase()}`;
+  }
+
+  private ticketSpotsRemaining(ev: EventRecord, tier: EventTicketType): number | null {
+    const tierRem = tier.capacity === null ? null : Math.max(0, tier.capacity - tier.quantityAllocated);
+    const overallRem = ev.overallCapacity === null ? null : Math.max(0, ev.overallCapacity - ev.totalAllocated);
+    if (tierRem === null) return overallRem;
+    if (overallRem === null) return tierRem;
+    return Math.min(tierRem, overallRem);
+  }
+
+  private toPublicTicketTypeView(ev: EventRecord, tier: EventTicketType, nowMs: number): PublicTicketTypeView {
+    const spotsRemaining = this.ticketSpotsRemaining(ev, tier);
+    const upcoming = tier.salesStartAt !== null && Date.parse(tier.salesStartAt) > nowMs;
+    const ended = tier.salesEndAt !== null && Date.parse(tier.salesEndAt) <= nowMs;
+    const soldOut = spotsRemaining !== null && spotsRemaining <= 0;
+    const saleState: PublicTicketTypeView['saleState'] = upcoming ? 'upcoming' : ended ? 'ended' : soldOut ? 'sold_out' : 'on_sale';
+    const soldEb = this.soldEarlyBirdQty(tier);
+    const ebRem = earlyBirdRemaining(tier, soldEb);
+    const ebActive = isEarlyBirdActive(tier, nowMs) && (ebRem === null || ebRem > 0);
+    return {
+      id: tier.id,
+      name: tier.name,
+      description: tier.description,
+      priceCents: tier.priceCents,
+      currency: tier.currency ?? 'AUD',
+      earlyBirdActive: ebActive,
+      earlyBirdPriceCents: tier.earlyBirdPriceCents,
+      earlyBirdStartsAt: tier.earlyBirdStartsAt,
+      earlyBirdEndsAt: tier.earlyBirdEndsAt,
+      earlyBirdMaxQuantity: tier.earlyBirdMaxQuantity,
+      earlyBirdRemaining: ebRem,
+      effectiveUnitPriceCents: ebActive && tier.earlyBirdPriceCents !== null ? tier.earlyBirdPriceCents : tier.priceCents,
+      capacity: tier.capacity,
+      spotsRemaining,
+      minPerOrder: tier.minPerOrder,
+      maxPerOrder: tier.maxPerOrder,
+      salesStartAt: tier.salesStartAt,
+      salesEndAt: tier.salesEndAt,
+      onSale: saleState === 'on_sale',
+      saleState,
+    };
+  }
+
+  private allPublicDiscoveryItems(nowMs: number): DiscoveryItemView[] {
+    const hostsById = new Map(this.db.hosts.map((h) => [h.id, h]));
+    const items: DiscoveryItemView[] = [];
+
+    for (const ev of this.db.events) {
+      if (ev.status !== 'published' || Date.parse(ev.endsAt) <= nowMs) continue;
+      const host = hostsById.get(ev.hostId);
+      if (!host) continue;
+      const cat = this.categoryById(ev.categoryId);
+      const activeTiers = this.db.eventTicketTypes.filter((t) => t.eventId === ev.id && t.isActive);
+      const isFree = activeTiers.length > 0 && activeTiers.every((t) => t.priceCents === 0);
+      const spotsRemaining = ev.overallCapacity === null ? null : Math.max(0, ev.overallCapacity - ev.totalAllocated);
+      const city = ev.city || host.city;
+      const suburb = ev.suburb || host.suburb;
+      items.push({
+        itemKind: 'event',
+        id: ev.id,
+        parentSeriesId: null,
+        hostHandle: host.handle,
+        hostName: host.name,
+        hostColor: host.color,
+        hostLogoUrl: host.logoUrl,
+        categorySlug: cat.slug,
+        categoryName: cat.name,
+        title: ev.title,
+        description: ev.description,
+        startsAt: ev.startsAt,
+        endsAt: ev.endsAt,
+        timezone: ev.timezone,
+        city,
+        suburb,
+        location: [ev.venueName, suburb || city].filter(Boolean).join(', '),
+        leader: ev.organizerName,
+        coverUrl: ev.coverUrl ?? host.coverUrl,
+        capacity: ev.overallCapacity,
+        spotsRemaining,
+        priceSummary: this.eventPriceSummary(ev.id),
+        isFree,
+        externalUrl: null,
+      });
+    }
+
+    // Group active recurring classes to their next upcoming scheduled session so discovery stays concise.
+    for (const series of this.db.classSeries) {
+      if (series.status !== 'active') continue;
+      const host = hostsById.get(series.hostId);
+      if (!host) continue;
+      const nextSession = this.db.classSessions
+        .filter((cs) => cs.classSeriesId === series.id && cs.status === 'scheduled' && Date.parse(cs.endsAt) > nowMs)
+        .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
+      if (!nextSession) continue;
+      const cat = this.categoryById(series.categoryId);
+      const priceCents = nextSession.dropInPriceOverrideCents ?? series.dropInPriceCents;
+      const city = series.city || host.city;
+      const suburb = series.suburb || host.suburb;
+      const spotsRemaining =
+        nextSession.effectiveCapacity === null ? null : Math.max(0, nextSession.effectiveCapacity - nextSession.spotsAllocated);
+      items.push({
+        itemKind: 'class',
+        id: nextSession.id,
+        parentSeriesId: series.id,
+        hostHandle: host.handle,
+        hostName: host.name,
+        hostColor: host.color,
+        hostLogoUrl: host.logoUrl,
+        categorySlug: cat.slug,
+        categoryName: cat.name,
+        title: series.title,
+        description: series.description,
+        startsAt: nextSession.startsAt,
+        endsAt: nextSession.endsAt,
+        timezone: series.timezone,
+        city,
+        suburb,
+        location: nextSession.locationOverride ?? series.defaultLocation,
+        leader: nextSession.leaderOverride ?? series.defaultLeader,
+        coverUrl: series.coverUrl ?? host.coverUrl,
+        capacity: nextSession.effectiveCapacity,
+        spotsRemaining,
+        priceSummary: formatMoneyCents(priceCents, series.currency ?? 'AUD'),
+        isFree: priceCents === 0,
+        externalUrl: null,
+      });
+    }
+
+    for (const ext of this.db.externalEventListings) {
+      if (ext.moderationStatus !== 'approved' || Date.parse(ext.endsAt) <= nowMs) continue;
+      if (!this.isSafeHttpsUrl(ext.externalUrl)) continue;
+      const cat = this.categoryById(ext.categoryId);
+      items.push({
+        itemKind: 'external',
+        id: ext.id,
+        parentSeriesId: null,
+        hostHandle: null,
+        hostName: ext.organizerName,
+        hostColor: null,
+        hostLogoUrl: null,
+        categorySlug: cat.slug,
+        categoryName: cat.name,
+        title: ext.title,
+        description: ext.description,
+        startsAt: ext.startsAt,
+        endsAt: ext.endsAt,
+        timezone: ext.timezone,
+        city: ext.city,
+        suburb: ext.suburb,
+        location: [ext.venueName, ext.suburb || ext.city].filter(Boolean).join(', '),
+        leader: ext.organizerName,
+        coverUrl: ext.coverUrl,
+        capacity: null,
+        spotsRemaining: null,
+        priceSummary: ext.priceSummary || (ext.isFree ? 'Free' : 'See organiser site'),
+        isFree: ext.isFree,
+        externalUrl: ext.externalUrl,
+      });
+    }
+
+    return items.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  }
+
+  /** Public facets derived strictly from live published/approved upcoming items. */
+  async listDiscoveryFacets(): Promise<DiscoveryFacets> {
+    await this.network();
+    const items = this.allPublicDiscoveryItems(this.clock().getTime());
+    const cityMap = new Map<string, Map<string, string>>();
+    for (const item of items) {
+      const city = item.city.trim();
+      if (!city) continue;
+      const cKey = city.toLowerCase();
+      if (!cityMap.has(cKey)) cityMap.set(cKey, new Map<string, string>());
+      const suburb = item.suburb.trim();
+      if (suburb) {
+        cityMap.get(cKey)!.set(suburb.toLowerCase(), suburb);
+      }
+    }
+
+    const cityLabels = new Map<string, string>();
+    for (const item of items) {
+      const city = item.city.trim();
+      if (city && !cityLabels.has(city.toLowerCase())) cityLabels.set(city.toLowerCase(), city);
+    }
+
+    const cities = Array.from(cityLabels.entries())
+      .map(([, label]) => label)
+      .sort((a, b) => a.localeCompare(b));
+    const suburbsByCity: Record<string, string[]> = {};
+    for (const city of cities) {
+      suburbsByCity[city] = Array.from(cityMap.get(city.toLowerCase())?.values() ?? []).sort((a, b) => a.localeCompare(b));
+    }
+
+    const categories = this.db.categories
+      .filter((c) => c.isActive)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+      .map((c) => ({ ...c }));
+
+    return { cities, suburbsByCity, categories };
+  }
+
+  /** Public, unauthenticated discovery feed mirroring public.public_discovery_feed. */
+  async listPublicDiscovery(filters: DiscoveryFilters = {}): Promise<DiscoveryItemView[]> {
+    await this.network();
+    const city = filters.city?.trim().toLowerCase() ?? '';
+    const suburb = filters.suburb?.trim().toLowerCase() ?? '';
+    const categorySlug = filters.categorySlug?.trim().toLowerCase() ?? '';
+    const kind = filters.kind ?? 'all';
+    const q = filters.query?.trim().toLowerCase() ?? '';
+
+    return this.allPublicDiscoveryItems(this.clock().getTime()).filter((item) => {
+      if (kind !== 'all' && item.itemKind !== kind) return false;
+      if (city && item.city.trim().toLowerCase() !== city) return false;
+      if (suburb && item.suburb.trim().toLowerCase() !== suburb) return false;
+      if (categorySlug && item.categorySlug.toLowerCase() !== categorySlug) return false;
+      if (q) {
+        const hay = `${item.title} ${item.description} ${item.categoryName} ${item.hostName} ${item.location} ${item.leader} ${item.city} ${item.suburb}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  /** Public detail for a published Event. Drafts and cancelled events return not_found. */
+  async getPublicEvent(eventId: ID): Promise<PublicEventDetailView> {
+    await this.network();
+    const ev = this.db.events.find((e) => e.id === eventId && e.status === 'published');
+    if (!ev) throw new ApiError('not_found', "We couldn't find that event.");
+    const host = this.db.hosts.find((h) => h.id === ev.hostId);
+    if (!host) throw new ApiError('not_found', "We couldn't find that event.");
+    const nowMs = this.clock().getTime();
+    const ticketTypes = this.db.eventTicketTypes
+      .filter((t) => t.eventId === ev.id && t.isActive)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+      .map((t) => this.toPublicTicketTypeView(ev, t, nowMs));
+    const spotsRemaining = ev.overallCapacity === null ? null : Math.max(0, ev.overallCapacity - ev.totalAllocated);
+    const hasStarted = Date.parse(ev.startsAt) <= nowMs;
+    const hasEnded = Date.parse(ev.endsAt) <= nowMs;
+    const isSoldOut = (spotsRemaining !== null && spotsRemaining <= 0) || (ticketTypes.length > 0 && ticketTypes.every((t) => t.saleState === 'sold_out'));
+    const hostAcc = this.ensureHostPaymentAccount(ev.hostId);
+    const stripeReady = hostAcc.stripeOnboardingStatus === 'enabled' && hostAcc.chargesEnabled && !!hostAcc.stripeAccountId;
+    const acceptsStripe = ev.acceptsStripe ?? false;
+    const acceptsManualPayment = ev.acceptsManualPayment ?? true;
+
+    return {
+      id: ev.id,
+      title: ev.title,
+      description: ev.description,
+      coverUrl: ev.coverUrl ?? host.coverUrl,
+      startsAt: ev.startsAt,
+      endsAt: ev.endsAt,
+      timezone: ev.timezone,
+      city: ev.city || host.city,
+      suburb: ev.suburb || host.suburb,
+      venueName: ev.venueName,
+      streetAddress: ev.streetAddress,
+      organizerName: ev.organizerName || host.name,
+      overallCapacity: ev.overallCapacity,
+      spotsRemaining,
+      status: 'published',
+      category: { ...this.categoryById(ev.categoryId) },
+      host: this.summary(host),
+      ticketTypes,
+      acceptsStripe,
+      acceptsManualPayment,
+      stripeReady,
+      cashEnabled: acceptsManualPayment && hostAcc.cashEnabled,
+      payidEnabled: acceptsManualPayment && hostAcc.payidEnabled && !!hostAcc.payidIdentifier.trim(),
+      hasStarted,
+      hasEnded,
+      isSoldOut,
+    };
+  }
+
+  /** Public detail for an active Class Series with upcoming sessions and viewer booking flags. */
+  async getPublicClassSeries(seriesId: ID): Promise<PublicClassSeriesDetailView> {
+    await this.network();
+    const series = this.db.classSeries.find((s) => s.id === seriesId && s.status === 'active');
+    if (!series) throw new ApiError('not_found', "We couldn't find that class.");
+    const host = this.db.hosts.find((h) => h.id === series.hostId);
+    if (!host) throw new ApiError('not_found', "We couldn't find that class.");
+    const nowMs = this.clock().getTime();
+    const viewerId = this.sessionUserId;
+
+    const viewerBookingsBySession = new Map<ID, ID>();
+    if (viewerId) {
+      for (const b of this.db.bookings) {
+        if (b.userId === viewerId && b.classSessionId && ACTIVE_BOOKING_STATUSES.has(b.status)) {
+          viewerBookingsBySession.set(b.classSessionId, b.id);
+        }
+      }
+    }
+
+    const slots = this.db.classRecurrenceSlots
+      .filter((sl) => sl.classSeriesId === series.id && sl.isActive)
+      .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.localStartTime.localeCompare(b.localStartTime))
+      .map((sl) => ({
+        id: sl.id,
+        dayOfWeek: sl.dayOfWeek,
+        localStartTime: sl.localStartTime,
+        durationMinutesOverride: sl.durationMinutesOverride,
+        locationOverride: sl.locationOverride,
+        leaderOverride: sl.leaderOverride,
+      }));
+
+    const upcomingSessions: PublicClassSessionView[] = this.db.classSessions
+      .filter((cs) => cs.classSeriesId === series.id && (cs.status === 'scheduled' || cs.status === 'cancelled') && Date.parse(cs.endsAt) > nowMs)
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+      .map((cs) => {
+        const spotsRemaining = cs.effectiveCapacity === null ? null : Math.max(0, cs.effectiveCapacity - cs.spotsAllocated);
+        const priceCents = cs.dropInPriceOverrideCents ?? series.dropInPriceCents;
+        const viewerBookingId = viewerBookingsBySession.get(cs.id) ?? null;
+        return {
+          id: cs.id,
+          startsAt: cs.startsAt,
+          endsAt: cs.endsAt,
+          durationMinutes: cs.durationMinutes,
+          timezone: series.timezone,
+          location: cs.locationOverride ?? series.defaultLocation,
+          leader: cs.leaderOverride ?? series.defaultLeader,
+          effectiveCapacity: cs.effectiveCapacity,
+          spotsRemaining,
+          priceCents,
+          currency: series.currency ?? 'AUD',
+          status: cs.status as 'scheduled' | 'cancelled',
+          isPast: Date.parse(cs.startsAt) <= nowMs,
+          isFull: spotsRemaining !== null && spotsRemaining <= 0,
+          viewerHasActiveBooking: viewerBookingId !== null,
+          viewerBookingId,
+        };
+      });
+
+    return {
+      id: series.id,
+      title: series.title,
+      description: series.description,
+      coverUrl: series.coverUrl ?? host.coverUrl,
+      timezone: series.timezone,
+      defaultDurationMinutes: series.defaultDurationMinutes,
+      defaultCapacity: series.defaultCapacity,
+      defaultLocation: series.defaultLocation,
+      defaultLeader: series.defaultLeader,
+      city: series.city || host.city,
+      suburb: series.suburb || host.suburb,
+      isRecurring: series.isRecurring,
+      recurrenceFrequency: series.recurrenceFrequency,
+      recurrenceInterval: series.recurrenceInterval,
+      seriesStartsOn: series.seriesStartsOn,
+      seriesEndsOn: series.seriesEndsOn,
+      dropInPriceCents: series.dropInPriceCents,
+      currency: series.currency ?? 'AUD',
+      acceptsClassPass: series.acceptsClassPass,
+      creditsRequired: series.creditsRequired,
+      lateCancelCutoffMinutes: series.lateCancelCutoffMinutes,
+      lateCancelForfeitsCredit: series.lateCancelForfeitsCredit,
+      cancellationPolicySummary: series.cancellationPolicySummary,
+      category: { ...this.categoryById(series.categoryId) },
+      host: this.summary(host),
+      slots,
+      upcomingSessions,
+    };
+  }
+
+  /** Public read for an approved external community Event listing. Unapproved listings return not_found. */
+  async getPublicExternalEvent(listingId: ID): Promise<ExternalEventDetailView> {
+    await this.network();
+    const ext = this.db.externalEventListings.find(
+      (x) => x.id === listingId && x.moderationStatus === 'approved' && this.isSafeHttpsUrl(x.externalUrl),
+    );
+    if (!ext) throw new ApiError('not_found', "We couldn't find that event listing.");
+    return {
+      id: ext.id,
+      category: { ...this.categoryById(ext.categoryId) },
+      title: ext.title,
+      description: ext.description,
+      organizerName: ext.organizerName,
+      externalUrl: ext.externalUrl,
+      coverUrl: ext.coverUrl,
+      startsAt: ext.startsAt,
+      endsAt: ext.endsAt,
+      timezone: ext.timezone,
+      city: ext.city,
+      suburb: ext.suburb,
+      venueName: ext.venueName,
+      isFree: ext.isFree,
+      priceSummary: ext.priceSummary || (ext.isFree ? 'Free' : 'See organiser site'),
+      hasEnded: Date.parse(ext.endsAt) <= this.clock().getTime(),
+    };
+  }
+
+  // ─── Host Follows (mirrors public.host_follows + RPCs) ─────────────────────
+
+  async getHostFollowStatus(handle: string): Promise<HostFollowStatus> {
+    await this.network();
+    const host = this.hostByHandle(handle);
+    if (!host) throw new ApiError('not_found', "We couldn't find that host.");
+    const followerCount = this.db.hostFollows.filter((f) => f.hostId === host.id).length;
+    const viewerId = this.sessionUserId;
+    const isFollowing = viewerId ? this.db.hostFollows.some((f) => f.hostId === host.id && f.userId === viewerId) : false;
+    return { followerCount, isFollowing };
+  }
+
+  async followHost(handle: string): Promise<HostFollowStatus> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const user = this.requireUser();
+      const host = this.hostByHandle(handle);
+      if (!host) throw new ApiError('not_found', "We couldn't find that host.");
+      if (!this.db.hostFollows.some((f) => f.hostId === host.id && f.userId === user.id)) {
+        this.db.hostFollows.push({ hostId: host.id, userId: user.id, createdAt: this.nowIso() });
+        this.commit();
+      }
+      const followerCount = this.db.hostFollows.filter((f) => f.hostId === host.id).length;
+      return { followerCount, isFollowing: true };
+    });
+  }
+
+  async unfollowHost(handle: string): Promise<HostFollowStatus> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const user = this.requireUser();
+      const host = this.hostByHandle(handle);
+      if (!host) return { followerCount: 0, isFollowing: false };
+      const before = this.db.hostFollows.length;
+      this.db.hostFollows = this.db.hostFollows.filter((f) => !(f.hostId === host.id && f.userId === user.id));
+      if (this.db.hostFollows.length !== before) this.commit();
+      const followerCount = this.db.hostFollows.filter((f) => f.hostId === host.id).length;
+      return { followerCount, isFollowing: false };
+    });
+  }
+
+  async listMyFollowedHosts(): Promise<FollowedHostView[]> {
+    await this.network();
+    const user = this.requireUser();
+    return this.db.hostFollows
+      .filter((f) => f.userId === user.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .flatMap((f) => {
+        const host = this.db.hosts.find((h) => h.id === f.hostId);
+        if (!host) return [];
+        return [{ host: this.toPublicHostView(host), followedAt: f.createdAt }];
+      });
+  }
+
+  // ─── Existing Class Passes & Participant Restriction Guards ────────────────
+
+  /**
+   * Enforces active host-specific booking_blocked restrictions strictly scoped to (hostId, userId).
+   * Matches SQL forward migration 20261224000001_module3_audit_reconciliation.sql:
+   *   status = 'active' AND starts_at <= now() AND (ends_at IS NULL OR ends_at > now())
+   * Fails closed if a stored timestamp is malformed. Automated restriction creation
+   * (no_show_policy / late_cancellation) remains PO-gated in SQL 0004
+   * (private.guard_automated_restrictions). Returns ONLY the generic message so neither
+   * internalNote nor participantReason is ever exposed to restricted participants.
+   */
+  private assertNotBookingRestricted(hostId: ID, userId: ID, nowMs: number) {
+    const blocked = this.db.hostParticipantRestrictions.some((r) => {
+      if (r.hostId !== hostId || r.userId !== userId || r.status !== 'active') return false;
+      if (r.restrictionType !== 'booking_blocked') return false;
+      const startsMs = Date.parse(r.startsAt);
+      const endsMs = r.endsAt === null ? null : Date.parse(r.endsAt);
+      const started = !Number.isFinite(startsMs) || startsMs <= nowMs;
+      const notEnded = endsMs === null || !Number.isFinite(endsMs) || endsMs > nowMs;
+      return started && notEnded;
+    });
+    if (blocked) {
+      throw new ApiError('forbidden', 'Booking with this host is currently restricted.');
+    }
+  }
+
+  private checkClassPassEligibility(
+    pass: ParticipantClassPass | undefined,
+    series: ClassSeries,
+    userId: ID,
+    nowMs: number,
+  ): { ok: true; creditsRequired: number } | { ok: false; code: 'validation' | 'conflict'; message: string } {
+    const creditsRequired = series.creditsRequired;
+    if (!series.acceptsClassPass || !creditsRequired || creditsRequired <= 0) {
+      return { ok: false, code: 'validation', message: 'Class passes are not accepted for this class.' };
+    }
+    if (!pass || pass.userId !== userId || pass.hostId !== series.hostId || pass.status !== 'active') {
+      return { ok: false, code: 'conflict', message: 'Class pass is not active for this host.' };
+    }
+    if (pass.expiresAt !== null && Date.parse(pass.expiresAt) <= nowMs) {
+      return { ok: false, code: 'conflict', message: 'This class pass has expired.' };
+    }
+    const product = this.db.classPassProducts.find((p) => p.id === pass.passProductId && p.hostId === series.hostId);
+    const eligible =
+      !!product &&
+      (product.appliesToAllSeries ||
+        this.db.classPassEligibleSeries.some(
+          (es) => es.passProductId === product.id && es.classSeriesId === series.id && es.hostId === series.hostId,
+        ));
+    if (!eligible) {
+      return { ok: false, code: 'validation', message: 'This class pass does not cover this class.' };
+    }
+    if (pass.creditsRemainingCached < creditsRequired) {
+      return { ok: false, code: 'conflict', message: 'Not enough credits remaining on this pass.' };
+    }
+    const blockedByRefund = this.db.passRefundHolds.some(
+      (r) =>
+        r.classPassId === pass.id &&
+        (r.status === 'requested' || r.status === 'pending_provider') &&
+        r.creditsClawbackRequested !== null &&
+        pass.creditsRemainingCached - creditsRequired < r.creditsClawbackRequested,
+    );
+    if (blockedByRefund) {
+      return { ok: false, code: 'conflict', message: 'Class pass has a pending refund covering these credits.' };
+    }
+    return { ok: true, creditsRequired };
+  }
+
+  /** Lists existing eligible Class Passes the signed-in participant can redeem for a given class series. */
+  async listMyEligibleClassPasses(seriesId: ID): Promise<EligibleClassPassView[]> {
+    await this.network();
+    this.syncFromStore();
+    const user = this.requireUser();
+    const series = this.db.classSeries.find((s) => s.id === seriesId && s.status === 'active');
+    if (!series || !series.acceptsClassPass || !series.creditsRequired) return [];
+    const nowMs = this.clock().getTime();
+    return this.db.participantClassPasses
+      .filter((pass) => this.checkClassPassEligibility(pass, series, user.id, nowMs).ok)
+      .sort((a, b) => {
+        if (a.expiresAt && b.expiresAt) return a.expiresAt.localeCompare(b.expiresAt);
+        if (a.expiresAt) return -1;
+        if (b.expiresAt) return 1;
+        return a.id.localeCompare(b.id);
+      })
+      .map((pass) => {
+        const product = this.db.classPassProducts.find((p) => p.id === pass.passProductId);
+        return {
+          id: pass.id,
+          passTitle: pass.passTitleSnapshot,
+          creditsGranted: pass.creditsGranted,
+          creditsRemaining: pass.creditsRemainingCached,
+          creditsRequired: series.creditsRequired!,
+          expiresAt: pass.expiresAt,
+          appliesToAllSeries: product?.appliesToAllSeries ?? false,
+        };
+      });
+  }
+
+  // ─── Participant Bookings (same-event-loop safe + Web Locks when available) ─
+
+  private toBookingDetailView(booking: BookingRecord): BookingDetailView {
+    const host = this.db.hosts.find((h) => h.id === booking.hostId);
+    if (!host) throw new ApiError('not_found', "We couldn't find the host for this booking.");
+    const rawItems = this.db.bookingItems.filter((bi) => bi.bookingId === booking.id);
+    const nowMs = this.clock().getTime();
+
+    let title = 'Booking';
+    let coverUrl: string | null = host.coverUrl;
+    let startsAt = booking.createdAt;
+    let endsAt = booking.createdAt;
+    let timezone = host.timezone ?? 'Australia/Melbourne';
+    let location = '';
+    let city = host.city;
+    let suburb = host.suburb;
+    let parentSeriesId: ID | null = null;
+    let cancellationPolicySummary = '';
+    let lateCancelCutoffMinutes: number | null = null;
+    let lateCancelForfeitsCredit = false;
+
+    if (booking.targetKind === 'event' && booking.eventId) {
+      const ev = this.db.events.find((e) => e.id === booking.eventId);
+      if (ev) {
+        title = ev.title;
+        coverUrl = ev.coverUrl ?? host.coverUrl;
+        startsAt = ev.startsAt;
+        endsAt = ev.endsAt;
+        timezone = ev.timezone;
+        city = ev.city || host.city;
+        suburb = ev.suburb || host.suburb;
+        location = [ev.venueName, ev.streetAddress, suburb || city].filter(Boolean).join(', ');
+      }
+    } else if (booking.targetKind === 'class' && booking.classSessionId) {
+      const cs = this.db.classSessions.find((s) => s.id === booking.classSessionId);
+      const series = cs ? this.db.classSeries.find((s) => s.id === cs.classSeriesId) : undefined;
+      if (cs && series) {
+        title = series.title;
+        coverUrl = series.coverUrl ?? host.coverUrl;
+        startsAt = cs.startsAt;
+        endsAt = cs.endsAt;
+        timezone = series.timezone;
+        city = series.city || host.city;
+        suburb = series.suburb || host.suburb;
+        location = cs.locationOverride ?? series.defaultLocation;
+        parentSeriesId = series.id;
+        cancellationPolicySummary = series.cancellationPolicySummary;
+        lateCancelCutoffMinutes = series.lateCancelCutoffMinutes;
+        lateCancelForfeitsCredit = series.lateCancelForfeitsCredit;
+      }
+    }
+
+    const items: BookingItemView[] = rawItems.map((bi) => {
+      const settlementMethod = bi.settlementMethod ?? (bi.itemKind === 'event_ticket' ? 'event_ticket' : 'drop_in');
+      const creditCostSnapshot = bi.creditCostSnapshot ?? null;
+      const tierSuffix = bi.pricingTierSnapshot === 'early_bird' ? ' (Early Bird)' : '';
+      return {
+        id: bi.id,
+        itemKind: bi.itemKind,
+        label:
+          bi.itemKind === 'event_ticket'
+            ? `${bi.ticketTypeNameSnapshot ?? 'Event ticket'}${tierSuffix}`
+            : settlementMethod === 'class_credit'
+              ? `${title} — Class pass (${creditCostSnapshot ?? 1} ${creditCostSnapshot === 1 ? 'credit' : 'credits'})`
+              : `${title} — 1 spot`,
+        settlementMethod,
+        pricingTier: bi.pricingTierSnapshot,
+        classPassId: bi.classPassId ?? null,
+        creditCostSnapshot,
+        quantity: bi.quantity,
+        unitPriceCents: bi.unitPriceCentsSnapshot,
+        currency: bi.currency,
+        lineTotalCents: bi.lineGrossCents,
+        hostDiscountCents: bi.hostDiscountCents ?? 0,
+        platformDiscountCents: bi.platformDiscountCents ?? 0,
+        linePlatformFeeCents: bi.linePlatformFeeCentsSnapshot ?? 0,
+      };
+    });
+
+    const payment = this.db.payments.find((p) => p.bookingId === booking.id);
+    const redemption = this.db.discountRedemptions.find((r) => r.bookingId === booking.id && r.status !== 'reversed');
+    const subtotalCents = rawItems.reduce((sum, bi) => sum + bi.lineGrossCents, 0);
+    const hostDiscountCents = rawItems.reduce((sum, bi) => sum + (bi.hostDiscountCents ?? 0), 0);
+    const platformDiscountCents = rawItems.reduce((sum, bi) => sum + (bi.platformDiscountCents ?? 0), 0);
+    const platformFeeCents = booking.platformFeeCents ?? rawItems.reduce((sum, bi) => sum + (bi.linePlatformFeeCentsSnapshot ?? 0), 0);
+
+    const creditsUsed = items.reduce(
+      (sum, item) => sum + (item.settlementMethod === 'class_credit' ? (item.creditCostSnapshot ?? 0) : 0),
+      0,
+    );
+    const usesClassPass = creditsUsed > 0;
+    const isPastCancellationCutoff =
+      lateCancelCutoffMinutes !== null && nowMs >= Date.parse(startsAt) - lateCancelCutoffMinutes * 60_000;
+    const canCancel = ACTIVE_BOOKING_STATUSES.has(booking.status) && Date.parse(startsAt) > nowMs;
+    const creditOutcome: CancellationCreditOutcome = booking.cancellationCreditOutcome ?? 'none';
+
+    return {
+      id: booking.id,
+      bookingReference: booking.bookingReference,
+      targetKind: booking.targetKind,
+      eventId: booking.eventId,
+      classSessionId: booking.classSessionId,
+      parentSeriesId,
+      status: booking.status,
+      paymentStatus: booking.paymentStatus,
+      paymentId: payment?.id ?? null,
+      paymentMethod: payment?.method ?? booking.paymentMethod ?? null,
+      stripeCheckoutSessionId: payment?.stripeCheckoutSessionId ?? null,
+      stripePaymentIntentId: payment?.stripePaymentIntentId ?? null,
+      subtotalCents,
+      hostDiscountCents,
+      platformDiscountCents,
+      platformFeeCents,
+      discountCode: redemption?.codeSnapshot ?? null,
+      feeDisclosure: booking.targetKind === 'event' ? STRIPE_FEE_DISCLOSURE : undefined,
+      totalCents: booking.totalCents,
+      currency: booking.currency,
+      usesClassPass,
+      creditsUsed,
+      holdExpiresAt: booking.holdExpiresAt,
+      host: this.summary(host),
+      title,
+      coverUrl,
+      startsAt,
+      endsAt,
+      timezone,
+      location,
+      city,
+      suburb,
+      cancellationPolicySummary,
+      lateCancelCutoffMinutes,
+      lateCancelForfeitsCredit,
+      isPastCancellationCutoff,
+      creditOutcome,
+      items,
+      canCancel,
+      createdAt: booking.createdAt,
+      cancelledAt: booking.cancelledAt,
+      cancellationReason: booking.cancellationReason,
+    };
+  }
+
+  /**
+   * Creates an Event booking with Early Bird tier splitting, discount code validation, confirmed AUD
+   * fixed Event fee calculation, and optional Stripe Standard Connect (test-mode simulation) or
+   * Cash/PayID payment record creation. Preserves Module 3 behavior when `paymentMethod` is omitted.
+   * NOTE: localStorage itself is NOT transactional; authoritative cross-user/cross-device concurrency
+   * protection requires PostgreSQL/Supabase RPCs (FOR UPDATE + CHECK constraints).
+   */
+  async createEventBooking(input: CreateEventBookingInput): Promise<BookingDetailView> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const user = this.requireUser();
+      const idempotencyKey = input.idempotencyKey?.trim() || null;
+
+      if (idempotencyKey) {
+        const existing = this.db.bookings.find((b) => b.userId === user.id && b.idempotencyKey === idempotencyKey);
+        if (existing) {
+          if (existing.targetKind !== 'event' || existing.eventId !== input.eventId) {
+            throw new ApiError('conflict', 'This booking request key was already used for a different booking.');
+          }
+          return this.toBookingDetailView(existing);
+        }
+      }
+
+      if (!Array.isArray(input.ticketLines) || input.ticketLines.length === 0) {
+        throw new ApiError('validation', 'Select at least one ticket.', { tickets: 'Select at least one ticket.' });
+      }
+
+      const ev = this.db.events.find((e) => e.id === input.eventId && e.status === 'published');
+      if (!ev) throw new ApiError('not_found', 'This event is not available for booking.');
+      const nowMs = this.clock().getTime();
+      if (Date.parse(ev.endsAt) <= nowMs) {
+        throw new ApiError('conflict', 'This event has already ended.');
+      }
+      if (Date.parse(ev.startsAt) <= nowMs) {
+        throw new ApiError('conflict', 'This event has already started.');
+      }
+
+      this.assertNotBookingRestricted(ev.hostId, user.id, nowMs);
+
+      const priced = this.computeEventPricing(ev, input.ticketLines, user.id, nowMs, {
+        discountCode: input.discountCode,
+        paymentMethod: input.paymentMethod,
+        checkCapacity: true,
+      });
+
+      if (priced.preview.hasZeroNetDecisionBlock) {
+        throw new ApiError(
+          'conflict',
+          '100% discounts on paid Event tickets are currently paused pending a Product Owner fee decision.',
+        );
+      }
+
+      const amountDueCents = priced.preview.amountDueCents;
+      const isFree = amountDueCents === 0;
+      const method = !isFree ? (input.paymentMethod ?? null) : null;
+      const hostAcc = this.ensureHostPaymentAccount(ev.hostId);
+
+      if (!isFree && method) {
+        this.assertPaymentMethodAllowed(ev.hostId, user.id, method, nowMs);
+        if (method === 'stripe_card') {
+          if (ev.acceptsStripe !== true) {
+            throw new ApiError('conflict', 'Card payments are not enabled for this event.');
+          }
+          if (hostAcc.stripeOnboardingStatus !== 'enabled' || !hostAcc.chargesEnabled || !hostAcc.stripeAccountId) {
+            throw new ApiError('conflict', 'This host has not completed Stripe Standard Connect onboarding.');
+          }
+        } else if (method === 'cash') {
+          if (ev.acceptsManualPayment === false || !hostAcc.cashEnabled) {
+            throw new ApiError('conflict', 'Cash payment is not available for this event.');
+          }
+        } else if (method === 'payid') {
+          if (ev.acceptsManualPayment === false || !hostAcc.payidEnabled || !hostAcc.payidIdentifier.trim()) {
+            throw new ApiError('conflict', 'PayID payment is not available for this event.');
+          }
+        }
+      }
+
+      const nowIso = this.nowIso();
+      let status: BookingStatus = 'confirmed';
+      let paymentStatus: BookingPaymentStatus = 'not_required';
+      let holdExpiresAt: string | null = null;
+
+      if (!isFree) {
+        if (method === 'cash' || method === 'payid') {
+          status = 'awaiting_manual_confirmation';
+          paymentStatus = 'awaiting_manual_confirmation';
+          if (hostAcc.manualPaymentAutoExpireEnabled && hostAcc.manualPaymentHoldMinutes && hostAcc.manualPaymentHoldMinutes > 0) {
+            holdExpiresAt = new Date(nowMs + hostAcc.manualPaymentHoldMinutes * 60_000).toISOString();
+          }
+        } else {
+          status = 'pending_payment';
+          paymentStatus = 'pending';
+        }
+      }
+
+      const booking: BookingRecord = {
+        id: uid('bkg'),
+        bookingReference: this.generateBookingReference(),
+        idempotencyKey,
+        hostId: ev.hostId,
+        userId: user.id,
+        targetKind: 'event',
+        eventId: ev.id,
+        classSessionId: null,
+        status,
+        paymentStatus,
+        paymentMethod: method,
+        discountAppliedCents: priced.preview.totalDiscountCents,
+        platformFeeCents: priced.preview.platformFeeCents,
+        totalCents: amountDueCents,
+        currency: priced.preview.currency,
+        holdExpiresAt,
+        cancelledAt: null,
+        cancellationReason: null,
+        cancellationCreditOutcome: 'none',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      const items: BookingItemRecord[] = priced.preview.lines.map((line, idx) => ({
+        id: uid('bki'),
+        bookingId: booking.id,
+        itemKind: 'event_ticket',
+        eventId: ev.id,
+        ticketTypeId: line.ticketTypeId,
+        ticketTypeNameSnapshot: line.ticketTypeName,
+        classSessionId: null,
+        settlementMethod: 'event_ticket',
+        pricingTierSnapshot: line.pricingTier,
+        classPassId: null,
+        creditCostSnapshot: null,
+        quantity: line.quantity,
+        unitPriceCentsSnapshot: line.unitPriceCents,
+        currency: priced.preview.currency,
+        lineGrossCents: line.lineGrossCents,
+        hostDiscountCents: line.hostDiscountCents,
+        platformDiscountCents: line.platformDiscountCents,
+        lineNetDueCents: line.lineNetDueCents,
+        feeRuleId: priced.feeRuleIds[idx] ?? null,
+        unitPlatformFeeCentsSnapshot: line.unitPlatformFeeCents,
+        linePlatformFeeCentsSnapshot: line.linePlatformFeeCents,
+        createdAt: nowIso,
+      }));
+
+      for (const { tier, qty } of priced.tierAllocations) {
+        tier.quantityAllocated += qty;
+        tier.updatedAt = nowIso;
+      }
+      ev.totalAllocated += priced.totalQty;
+      ev.updatedAt = nowIso;
+      this.db.bookings.push(booking);
+      this.db.bookingItems.push(...items);
+
+      if (priced.discountCodeRecord) {
+        const redemption: DiscountRedemption = {
+          id: uid('drd'),
+          discountCodeId: priced.discountCodeRecord.id,
+          userId: user.id,
+          bookingId: booking.id,
+          classPassId: null,
+          fundingSourceSnapshot: priced.discountCodeRecord.fundingSource,
+          codeSnapshot: priced.discountCodeRecord.code,
+          discountAppliedCents: priced.preview.totalDiscountCents,
+          status: isFree ? 'applied' : 'held',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        priced.discountCodeRecord.redemptionsCount += 1;
+        priced.discountCodeRecord.updatedAt = nowIso;
+        this.db.discountRedemptions.push(redemption);
+      }
+
+      if (!isFree && method) {
+        const isStripe = method === 'stripe_card';
+        const pay: PaymentRecord = {
+          id: uid('pay'),
+          hostId: ev.hostId,
+          userId: user.id,
+          bookingId: booking.id,
+          classPassId: null,
+          method,
+          status: isStripe ? 'initiated' : 'awaiting_manual_confirmation',
+          currency: priced.preview.currency,
+          grossSubtotalCents: priced.preview.grossSubtotalCents,
+          hostDiscountCents: priced.preview.hostDiscountCents,
+          platformDiscountCents: priced.preview.platformDiscountCents,
+          amountDueCents,
+          platformFeeCents: priced.preview.platformFeeCents,
+          stripeApplicationFeeCents: isStripe ? priced.preview.platformFeeCents : null,
+          amountCapturedCents: 0,
+          stripeConnectedAccountId: isStripe ? hostAcc.stripeAccountId : null,
+          stripeCheckoutSessionId: isStripe ? `cs_test_${uid('s').slice(2)}` : null,
+          stripePaymentIntentId: isStripe ? `pi_test_${uid('p').slice(2)}` : null,
+          stripeChargeId: null,
+          idempotencyKey: idempotencyKey ? `pay_${user.id}_${idempotencyKey}` : `pay_${booking.id}`,
+          manualReferenceNote: null,
+          confirmedAt: null,
+          confirmedByUserId: null,
+          expiresAt: holdExpiresAt,
+          failureReason: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        this.db.payments.push(pay);
+      } else if (isFree && priced.preview.platformFeeCents > 0) {
+        // Only reachable when PO configures zero_net_discount_policy = 'charge_pre_discount_fee'.
+        const distinctFeeRuleIds = new Set(priced.feeRuleIds.filter((x): x is ID => !!x));
+        this.db.offlinePlatformFeeRecords.push({
+          id: uid('off'),
+          hostId: ev.hostId,
+          bookingId: booking.id,
+          paymentId: null,
+          feeSource: 'zero_net_discount',
+          feeRuleId: distinctFeeRuleIds.size === 1 ? Array.from(distinctFeeRuleIds)[0] : null,
+          feeAmountCents: priced.preview.platformFeeCents,
+          currency: priced.preview.currency,
+          status: 'accrued',
+          settlementReference: null,
+          notes: 'Accrued on 100%-discounted paid Event ticket under charge_pre_discount_fee policy.',
+          recordedAt: nowIso,
+          settledAt: null,
+          updatedByUserId: null,
+        });
+      }
+
+      this.commit();
+      return this.toBookingDetailView(booking);
+    });
+  }
+
+  /**
+   * Creates a single-spot Class Session booking (free, drop-in pending payment, or existing eligible class pass).
+   * Uses best-effort Web Locks serialization in supported browsers and synchronous validation/allocation/commit
+   * in single-event-loop runs. NOT a substitute for PostgreSQL row locks (`FOR UPDATE`) across devices/browsers.
+   */
+  async createClassBooking(input: CreateClassBookingInput): Promise<BookingDetailView> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const user = this.requireUser();
+      const idempotencyKey = input.idempotencyKey?.trim() || null;
+
+      if (idempotencyKey) {
+        const existing = this.db.bookings.find((b) => b.userId === user.id && b.idempotencyKey === idempotencyKey);
+        if (existing) {
+          if (existing.targetKind !== 'class' || existing.classSessionId !== input.classSessionId) {
+            throw new ApiError('conflict', 'This booking request key was already used for a different booking.');
+          }
+          return this.toBookingDetailView(existing);
+        }
+      }
+
+      const session = this.db.classSessions.find((cs) => cs.id === input.classSessionId && cs.status === 'scheduled');
+      if (!session) throw new ApiError('not_found', 'This class session is not available for booking.');
+      const series = this.db.classSeries.find((s) => s.id === session.classSeriesId);
+      if (!series || series.status !== 'active') {
+        throw new ApiError('conflict', 'This class is not currently accepting bookings.');
+      }
+      const nowMs = this.clock().getTime();
+      if (Date.parse(session.startsAt) <= nowMs) {
+        throw new ApiError('conflict', 'This session has already started.');
+      }
+
+      this.assertNotBookingRestricted(session.hostId, user.id, nowMs);
+
+      const duplicate = this.db.bookings.find(
+        (b) => b.userId === user.id && b.classSessionId === session.id && ACTIVE_BOOKING_STATUSES.has(b.status),
+      );
+      if (duplicate) {
+        throw new ApiError('conflict', 'You already have an active booking for this class session.');
+      }
+
+      if (session.effectiveCapacity !== null && session.spotsAllocated + 1 > session.effectiveCapacity) {
+        throw new ApiError('conflict', 'This class session is full.');
+      }
+
+      const priceCents = session.dropInPriceOverrideCents ?? series.dropInPriceCents;
+      const currency = series.currency ?? 'AUD';
+      const settlement: ClassSettlementMethod =
+        input.settlement ?? (input.classPassId ? 'class_credit' : priceCents === 0 ? 'free' : 'drop_in');
+      const nowIso = this.nowIso();
+
+      if (settlement === 'class_credit') {
+        if (!input.classPassId) {
+          throw new ApiError('validation', 'Select a class pass to redeem.', { classPassId: 'Select a class pass to redeem.' });
+        }
+        const pass = this.db.participantClassPasses.find(
+          (p) => p.id === input.classPassId && p.userId === user.id && p.hostId === session.hostId,
+        );
+        const eligibility = this.checkClassPassEligibility(pass, series, user.id, nowMs);
+        if (!eligibility.ok) {
+          throw new ApiError(eligibility.code, eligibility.message);
+        }
+
+        const ledgerKey = idempotencyKey ? `redeem_${idempotencyKey}` : null;
+        if (ledgerKey && this.db.classCreditLedgerEntries.some((l) => l.idempotencyKey === ledgerKey)) {
+          throw new ApiError('conflict', 'This class pass redemption key has already been processed.');
+        }
+
+        const booking: BookingRecord = {
+          id: uid('bkg'),
+          bookingReference: this.generateBookingReference(),
+          idempotencyKey,
+          hostId: session.hostId,
+          userId: user.id,
+          targetKind: 'class',
+          eventId: null,
+          classSessionId: session.id,
+          status: 'confirmed',
+          paymentStatus: 'not_required',
+          totalCents: 0,
+          currency,
+          holdExpiresAt: null,
+          cancelledAt: null,
+          cancellationReason: null,
+          cancellationCreditOutcome: 'none',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+
+        const item: BookingItemRecord = {
+          id: uid('bki'),
+          bookingId: booking.id,
+          itemKind: 'class_spot',
+          eventId: null,
+          ticketTypeId: null,
+          ticketTypeNameSnapshot: null,
+          classSessionId: session.id,
+          settlementMethod: 'class_credit',
+          classPassId: pass!.id,
+          creditCostSnapshot: eligibility.creditsRequired,
+          quantity: 1,
+          unitPriceCentsSnapshot: 0,
+          currency,
+          lineGrossCents: 0,
+          createdAt: nowIso,
+        };
+
+        const newBalance = pass!.creditsRemainingCached - eligibility.creditsRequired;
+        pass!.creditsRemainingCached = newBalance;
+        pass!.status = newBalance === 0 ? 'exhausted' : 'active';
+        pass!.updatedAt = nowIso;
+
+        const ledgerEntry: ClassCreditLedgerEntry = {
+          id: uid('led'),
+          classPassId: pass!.id,
+          hostId: session.hostId,
+          userId: user.id,
+          entryType: 'redeem_booking',
+          creditsDelta: -eligibility.creditsRequired,
+          balanceAfter: newBalance,
+          bookingItemId: item.id,
+          actorUserId: user.id,
+          idempotencyKey: ledgerKey ?? `redeem_${item.id}`,
+          reason: `Booked ${series.title}`,
+          createdAt: nowIso,
+        };
+
+        session.spotsAllocated += 1;
+        session.updatedAt = nowIso;
+        this.db.bookings.push(booking);
+        this.db.bookingItems.push(item);
+        this.db.classCreditLedgerEntries.push(ledgerEntry);
+        this.commit();
+        return this.toBookingDetailView(booking);
+      }
+
+      if (settlement === 'free' && priceCents > 0) {
+        throw new ApiError('validation', 'This session requires payment or a class credit.');
+      }
+
+      const isFree = priceCents === 0;
+      const booking: BookingRecord = {
+        id: uid('bkg'),
+        bookingReference: this.generateBookingReference(),
+        idempotencyKey,
+        hostId: session.hostId,
+        userId: user.id,
+        targetKind: 'class',
+        eventId: null,
+        classSessionId: session.id,
+        status: isFree ? 'confirmed' : 'pending_payment',
+        paymentStatus: isFree ? 'not_required' : 'pending',
+        totalCents: priceCents,
+        currency,
+        holdExpiresAt: null,
+        cancelledAt: null,
+        cancellationReason: null,
+        cancellationCreditOutcome: 'none',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      const item: BookingItemRecord = {
+        id: uid('bki'),
+        bookingId: booking.id,
+        itemKind: 'class_spot',
+        eventId: null,
+        ticketTypeId: null,
+        ticketTypeNameSnapshot: null,
+        classSessionId: session.id,
+        settlementMethod: isFree ? 'free' : 'drop_in',
+        classPassId: null,
+        creditCostSnapshot: null,
+        quantity: 1,
+        unitPriceCentsSnapshot: priceCents,
+        currency,
+        lineGrossCents: priceCents,
+        createdAt: nowIso,
+      };
+
+      session.spotsAllocated += 1;
+      session.updatedAt = nowIso;
+      this.db.bookings.push(booking);
+      this.db.bookingItems.push(item);
+      this.commit();
+      return this.toBookingDetailView(booking);
+    });
+  }
+
+  async listMyBookings(): Promise<BookingDetailView[]> {
+    await this.network();
+    const user = this.requireUser();
+    return this.db.bookings
+      .map((booking, index) => ({ booking, index }))
+      .filter(({ booking }) => booking.userId === user.id)
+      .sort((a, b) => b.booking.createdAt.localeCompare(a.booking.createdAt) || b.index - a.index)
+      .map(({ booking }) => this.toBookingDetailView(booking));
+  }
+
+  async getMyBooking(bookingId: ID): Promise<BookingDetailView> {
+    await this.network();
+    const user = this.requireUser();
+    const booking = this.db.bookings.find((b) => b.id === bookingId && b.userId === user.id);
+    if (!booking) throw new ApiError('not_found', "We couldn't find that booking.");
+    return this.toBookingDetailView(booking);
+  }
+
+  /**
+   * Cancels a participant's own booking and releases capacity.
+   * Reconciled with SQL forward migration 20261224000001_module3_audit_reconciliation.sql:
+   * neither layer automatically restores class-pass credits, creates automatic forfeit/restore
+   * ledger entries, or issues refunds on cancellation until Product Owner sign-off
+   * (DATABASE_ARCHITECTURE.md §2.3 item 9). Participants cannot spoof forfeit flags.
+   */
+  async cancelMyBooking(bookingId: ID, reason?: string): Promise<BookingDetailView> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const user = this.requireUser();
+      const booking = this.db.bookings.find((b) => b.id === bookingId && b.userId === user.id);
+      if (!booking) throw new ApiError('not_found', "We couldn't find that booking.");
+      if (!ACTIVE_BOOKING_STATUSES.has(booking.status)) {
+        throw new ApiError('conflict', 'This booking is already cancelled or expired.');
+      }
+
+      const nowMs = this.clock().getTime();
+      const detail = this.toBookingDetailView(booking);
+      if (Date.parse(detail.startsAt) <= nowMs) {
+        throw new ApiError('conflict', 'This booking cannot be cancelled after the event or class has started.');
+      }
+
+      const nowIso = this.nowIso();
+      const items = this.db.bookingItems.filter((bi) => bi.bookingId === booking.id);
+      let creditOutcome: CancellationCreditOutcome = 'none';
+
+      if (booking.targetKind === 'event' && booking.eventId) {
+        const ev = this.db.events.find((e) => e.id === booking.eventId);
+        let releasedTotal = 0;
+        for (const bi of items) {
+          const tier = bi.ticketTypeId ? this.db.eventTicketTypes.find((t) => t.id === bi.ticketTypeId) : undefined;
+          if (tier) {
+            tier.quantityAllocated = Math.max(0, tier.quantityAllocated - bi.quantity);
+            tier.updatedAt = nowIso;
+          }
+          releasedTotal += bi.quantity;
+        }
+        if (ev) {
+          ev.totalAllocated = Math.max(0, ev.totalAllocated - releasedTotal);
+          ev.updatedAt = nowIso;
+        }
+      } else if (booking.targetKind === 'class' && booking.classSessionId) {
+        const cs = this.db.classSessions.find((s) => s.id === booking.classSessionId);
+        const series = cs ? this.db.classSeries.find((s) => s.id === cs.classSeriesId) : undefined;
+        if (cs) {
+          cs.spotsAllocated = Math.max(0, cs.spotsAllocated - 1);
+          cs.updatedAt = nowIso;
+        }
+        const hasClassCredit = items.some((bi) => bi.settlementMethod === 'class_credit' && bi.classPassId);
+        if (hasClassCredit) {
+          const insideLateCutoff =
+            !!cs &&
+            !!series &&
+            series.lateCancelForfeitsCredit &&
+            series.lateCancelCutoffMinutes !== null &&
+            nowMs >= Date.parse(cs.startsAt) - series.lateCancelCutoffMinutes * 60_000;
+          // Neither branch restores credits automatically; balances stay untouched until host/PO policy action.
+          creditOutcome = insideLateCutoff ? 'forfeited_late_cancel' : 'held_no_auto_restore';
+        }
+      }
+
+      booking.status = 'cancelled';
+      // Never auto-refund succeeded payments; only cancel unpaid pending statuses.
+      if (booking.paymentStatus === 'pending' || booking.paymentStatus === 'awaiting_manual_confirmation') {
+        booking.paymentStatus = 'cancelled';
+      }
+      for (const pay of this.db.payments) {
+        if (
+          pay.bookingId === booking.id &&
+          (pay.status === 'initiated' || pay.status === 'pending_customer_action' || pay.status === 'awaiting_manual_confirmation')
+        ) {
+          pay.status = 'cancelled';
+          pay.updatedAt = nowIso;
+        }
+      }
+      this.reverseHeldDiscountRedemptions(booking.id, nowIso);
+      booking.cancellationCreditOutcome = creditOutcome;
+      booking.cancelledAt = nowIso;
+      booking.cancellationReason = reason?.trim() || null;
+      booking.updatedAt = nowIso;
+      this.commit();
+      return this.toBookingDetailView(booking);
+    });
+  }
+
+  // ─── Module 4: Payments, Pricing, Discounts, Refunds & Verified Webhooks ───
+
+  private ensureHostPaymentAccount(hostId: ID): HostPaymentAccount {
+    let acc = this.db.hostPaymentAccounts.find((a) => a.hostId === hostId);
+    if (!acc) {
+      acc = {
+        hostId,
+        stripeAccountId: null,
+        stripeOnboardingStatus: 'not_connected',
+        chargesEnabled: false,
+        payoutsEnabled: false,
+        detailsSubmitted: false,
+        defaultCurrency: 'AUD',
+        cashEnabled: true,
+        cashInstructions: '',
+        payidEnabled: false,
+        payidIdentifierType: null,
+        payidIdentifier: '',
+        payidAccountName: '',
+        payidInstructions: '',
+        manualPaymentAutoExpireEnabled: false,
+        manualPaymentHoldMinutes: null,
+        updatedAt: this.nowIso(),
+      };
+      this.db.hostPaymentAccounts.push(acc);
+    }
+    return acc;
+  }
+
+  private soldEarlyBirdQty(tier: EventTicketType): number {
+    if (tier.earlyBirdPriceCents === null) return 0;
+    const activeBookingIds = new Set(
+      this.db.bookings.filter((b) => ACTIVE_BOOKING_STATUSES.has(b.status)).map((b) => b.id),
+    );
+    let total = 0;
+    for (const bi of this.db.bookingItems) {
+      if (bi.ticketTypeId !== tier.id || !activeBookingIds.has(bi.bookingId)) continue;
+      if (
+        bi.pricingTierSnapshot === 'early_bird' ||
+        (tier.earlyBirdPriceCents === 0 && bi.pricingTierSnapshot === 'free' && tier.priceCents > 0)
+      ) {
+        total += bi.quantity;
+      }
+    }
+    return total;
+  }
+
+  private assertPaymentMethodAllowed(hostId: ID, userId: ID, method: PaymentMethod, nowMs: number) {
+    if (method !== 'cash' && method !== 'payid') return;
+    const blocked = this.db.hostParticipantRestrictions.some((r) => {
+      if (r.hostId !== hostId || r.userId !== userId || r.status !== 'active') return false;
+      if (r.restrictionType !== 'manual_payment_blocked' && r.restrictionType !== 'prepayment_required') return false;
+      const startsMs = Date.parse(r.startsAt);
+      const endsMs = r.endsAt === null ? null : Date.parse(r.endsAt);
+      const started = !Number.isFinite(startsMs) || startsMs <= nowMs;
+      const notEnded = endsMs === null || !Number.isFinite(endsMs) || endsMs > nowMs;
+      return started && notEnded;
+    });
+    if (blocked) {
+      throw new ApiError('forbidden', 'This payment method is currently unavailable for your account with this host.');
+    }
+  }
+
+  private resolveValidatedDiscountCode(
+    rawCode: string,
+    ev: EventRecord,
+    bookingCurrency: string,
+    userId: ID | null,
+    nowMs: number,
+  ): DiscountCode {
+    const normalized = rawCode.trim().toUpperCase();
+    const code = this.db.discountCodes.find((c) => c.code === normalized && c.isActive);
+    if (!code) {
+      throw new ApiError('validation', "This discount code isn't valid or is no longer active.", {
+        discountCode: "This discount code isn't valid or is no longer active.",
+      });
+    }
+    if (code.fundingSource === 'host' && code.ownerHostId !== ev.hostId) {
+      throw new ApiError('validation', "This discount code isn't valid for this event.", {
+        discountCode: "This discount code isn't valid for this event.",
+      });
+    }
+    if (code.targetHostId && code.targetHostId !== ev.hostId) {
+      throw new ApiError('validation', "This discount code isn't valid for this host.", {
+        discountCode: "This discount code isn't valid for this host.",
+      });
+    }
+    if (code.startsAt && Date.parse(code.startsAt) > nowMs) {
+      throw new ApiError('validation', 'This discount code is not active yet.', {
+        discountCode: 'This discount code is not active yet.',
+      });
+    }
+    if (code.expiresAt && Date.parse(code.expiresAt) <= nowMs) {
+      throw new ApiError('validation', 'This discount code has expired.', {
+        discountCode: 'This discount code has expired.',
+      });
+    }
+    const scopeOk =
+      code.scopeType === 'all_eligible' ||
+      code.scopeType === 'events_only' ||
+      (code.scopeType === 'specific_event' && code.targetEventId === ev.id);
+    if (!scopeOk) {
+      throw new ApiError('validation', "This discount code doesn't apply to this event.", {
+        discountCode: "This discount code doesn't apply to this event.",
+      });
+    }
+    if (code.discountType === 'fixed_amount' && code.currency !== bookingCurrency) {
+      throw new ApiError('validation', `This discount code is only valid for ${code.currency} bookings.`, {
+        discountCode: `This discount code is only valid for ${code.currency} bookings.`,
+      });
+    }
+    if (code.maxRedemptions !== null && code.redemptionsCount >= code.maxRedemptions) {
+      throw new ApiError('conflict', 'This discount code has reached its redemption limit.');
+    }
+    if (userId && code.maxRedemptionsPerUser !== null) {
+      const userUses = this.db.discountRedemptions.filter(
+        (r) => r.discountCodeId === code.id && r.userId === userId && r.status !== 'reversed',
+      ).length;
+      if (userUses >= code.maxRedemptionsPerUser) {
+        throw new ApiError('conflict', 'You have already used this discount code.');
+      }
+    }
+    return code;
+  }
+
+  private computeEventPricing(
+    ev: EventRecord,
+    ticketLines: EventTicketLineInput[],
+    userId: ID | null,
+    nowMs: number,
+    options: { discountCode?: string; paymentMethod?: PaymentMethod; checkCapacity: boolean },
+  ): {
+    preview: EventPricingPreviewView;
+    tierAllocations: Array<{ tier: EventTicketType; qty: number }>;
+    totalQty: number;
+    feeRuleIds: Array<ID | null>;
+    discountCodeRecord: DiscountCode | null;
+  } {
+    const merged = new Map<ID, number>();
+    for (const line of ticketLines) {
+      if (!Number.isInteger(line.quantity) || line.quantity < 1) {
+        throw new ApiError('validation', 'Ticket quantities must be whole numbers of at least 1.', {
+          tickets: 'Ticket quantities must be whole numbers of at least 1.',
+        });
+      }
+      merged.set(line.ticketTypeId, (merged.get(line.ticketTypeId) ?? 0) + line.quantity);
+    }
+
+    const tierAllocations: Array<{ tier: EventTicketType; qty: number }> = [];
+    const splitItems: Array<{
+      tier: EventTicketType;
+      pricingTier: PricingTierSnapshot;
+      quantity: number;
+      unitPriceCents: number;
+      lineGrossCents: number;
+    }> = [];
+    let totalQty = 0;
+    let bookingCurrency: string | null = null;
+
+    for (const [ticketTypeId, qty] of merged.entries()) {
+      const tier = this.db.eventTicketTypes.find((t) => t.id === ticketTypeId && t.eventId === ev.id && t.isActive);
+      if (!tier) {
+        throw new ApiError('not_found', 'One of the selected ticket types is no longer available.');
+      }
+      if (options.checkCapacity) {
+        if (tier.salesStartAt && Date.parse(tier.salesStartAt) > nowMs) {
+          throw new ApiError('conflict', `Sales for "${tier.name}" have not opened yet.`);
+        }
+        if (tier.salesEndAt && Date.parse(tier.salesEndAt) <= nowMs) {
+          throw new ApiError('conflict', `Sales for "${tier.name}" have ended.`);
+        }
+        if (qty < tier.minPerOrder) {
+          throw new ApiError('validation', `Select at least ${tier.minPerOrder} of "${tier.name}".`, {
+            tickets: `Select at least ${tier.minPerOrder} of "${tier.name}".`,
+          });
+        }
+        if (tier.maxPerOrder !== null && qty > tier.maxPerOrder) {
+          throw new ApiError('validation', `You can book at most ${tier.maxPerOrder} of "${tier.name}" per order.`, {
+            tickets: `You can book at most ${tier.maxPerOrder} of "${tier.name}" per order.`,
+          });
+        }
+        if (tier.capacity !== null && tier.quantityAllocated + qty > tier.capacity) {
+          const left = Math.max(0, tier.capacity - tier.quantityAllocated);
+          throw new ApiError(
+            'conflict',
+            left === 0 ? `"${tier.name}" is sold out.` : `Only ${left} ${left === 1 ? 'ticket' : 'tickets'} left for "${tier.name}".`,
+          );
+        }
+      }
+
+      const currency = tier.currency ?? 'AUD';
+      if (bookingCurrency === null) bookingCurrency = currency;
+      else if (bookingCurrency !== currency) {
+        throw new ApiError('validation', 'All selected tickets must use the same currency.');
+      }
+
+      const splits = splitTicketQuantityByTier(tier, qty, nowMs, this.soldEarlyBirdQty(tier));
+      for (const s of splits) {
+        splitItems.push({ tier, ...s });
+      }
+      tierAllocations.push({ tier, qty });
+      totalQty += qty;
+    }
+
+    if (options.checkCapacity && ev.overallCapacity !== null && ev.totalAllocated + totalQty > ev.overallCapacity) {
+      const left = Math.max(0, ev.overallCapacity - ev.totalAllocated);
+      throw new ApiError(
+        'conflict',
+        left === 0 ? 'This event is sold out.' : `Only ${left} ${left === 1 ? 'spot' : 'spots'} left for this event.`,
+      );
+    }
+
+    const currency = bookingCurrency ?? 'AUD';
+    const grossSubtotalCents = splitItems.reduce((s, x) => s + x.lineGrossCents, 0);
+
+    let discountCodeRecord: DiscountCode | null = null;
+    const rawCode = options.discountCode?.trim() ?? '';
+    if (rawCode) {
+      discountCodeRecord = this.resolveValidatedDiscountCode(rawCode, ev, currency, userId, nowMs);
+    }
+
+    const totalDiscountCents = discountCodeRecord ? calculateDiscountTotalCents(grossSubtotalCents, discountCodeRecord) : 0;
+    const lineDiscounts = distributeDiscountAcrossLines(
+      splitItems.map((x) => x.lineGrossCents),
+      totalDiscountCents,
+    );
+
+    const feeRules = splitItems.map((x) => {
+      const rule = resolveEventFeeRule(x.unitPriceCents, currency, this.db.eventPlatformFeeRules, nowMs);
+      if (x.unitPriceCents > 0 && !rule) {
+        throw new ApiError('validation', `No active Event platform fee rule is configured for ${currency}.`);
+      }
+      return rule;
+    });
+
+    let hasZeroNetDecisionBlock = false;
+    const lines: EventPricingPreviewLine[] = splitItems.map((x, idx) => {
+      const lineDisc = lineDiscounts[idx];
+      const hostDiscountCents = discountCodeRecord?.fundingSource === 'host' ? lineDisc : 0;
+      const platformDiscountCents = discountCodeRecord?.fundingSource === 'platform' ? lineDisc : 0;
+      const lineNetDueCents = x.lineGrossCents - lineDisc;
+      const rule = feeRules[idx];
+      let { unitFeeCents, lineFeeCents } = computeLinePlatformFeeCents(rule, x.quantity, idx === 0);
+
+      if (x.unitPriceCents > 0 && lineNetDueCents === 0 && rule) {
+        if (rule.zeroNetDiscountPolicy === 'pending_po_decision') {
+          hasZeroNetDecisionBlock = true;
+        } else if (rule.zeroNetDiscountPolicy === 'waive_fee') {
+          unitFeeCents = 0;
+          lineFeeCents = 0;
+        }
+        // 'charge_pre_discount_fee' retains unitFeeCents / lineFeeCents.
+      }
+
+      return {
+        ticketTypeId: x.tier.id,
+        ticketTypeName: x.tier.name,
+        pricingTier: x.pricingTier,
+        quantity: x.quantity,
+        unitPriceCents: x.unitPriceCents,
+        lineGrossCents: x.lineGrossCents,
+        hostDiscountCents,
+        platformDiscountCents,
+        lineNetDueCents,
+        unitPlatformFeeCents: unitFeeCents,
+        linePlatformFeeCents: lineFeeCents,
+      };
+    });
+
+    const hostDiscountCents = lines.reduce((s, l) => s + l.hostDiscountCents, 0);
+    const platformDiscountCents = lines.reduce((s, l) => s + l.platformDiscountCents, 0);
+    const amountDueCents = grossSubtotalCents - hostDiscountCents - platformDiscountCents;
+    const platformFeeCents = lines.reduce((s, l) => s + l.linePlatformFeeCents, 0);
+    const offlineFeeNote =
+      options.paymentMethod === 'cash' || options.paymentMethod === 'payid'
+        ? 'Joinio does not deduct platform fees from Cash or PayID payments. Applicable Event fees are accrued separately for the Host.'
+        : null;
+
+    return {
+      preview: {
+        currency,
+        lines,
+        grossSubtotalCents,
+        hostDiscountCents,
+        platformDiscountCents,
+        totalDiscountCents: hostDiscountCents + platformDiscountCents,
+        amountDueCents,
+        platformFeeCents,
+        discountCode: discountCodeRecord?.code ?? null,
+        discountFundingSource: discountCodeRecord?.fundingSource ?? null,
+        feeDisclosure: STRIPE_FEE_DISCLOSURE,
+        offlineFeeNote,
+        hasZeroNetDecisionBlock,
+      },
+      tierAllocations,
+      totalQty,
+      feeRuleIds: feeRules.map((r) => r?.id ?? null),
+      discountCodeRecord,
+    };
+  }
+
+  private reverseHeldDiscountRedemptions(bookingId: ID, nowIso: string) {
+    for (const r of this.db.discountRedemptions) {
+      if (r.bookingId === bookingId && r.status === 'held') {
+        r.status = 'reversed';
+        r.updatedAt = nowIso;
+        const code = this.db.discountCodes.find((c) => c.id === r.discountCodeId);
+        if (code && code.redemptionsCount > 0) {
+          code.redemptionsCount = Math.max(0, code.redemptionsCount - 1);
+          code.updatedAt = nowIso;
+        }
+      }
+    }
+  }
+
+  /** Live server-side Event pricing preview including Early Bird splits, discount validation & confirmed AUD Event fees. */
+  async previewEventBookingPricing(input: PreviewEventPricingInput): Promise<EventPricingPreviewView> {
+    await this.network();
+    this.syncFromStore();
+    if (!Array.isArray(input.ticketLines) || input.ticketLines.length === 0) {
+      throw new ApiError('validation', 'Select at least one ticket.');
+    }
+    const ev = this.db.events.find((e) => e.id === input.eventId && e.status === 'published');
+    if (!ev) throw new ApiError('not_found', "We couldn't find that event.");
+    const priced = this.computeEventPricing(ev, input.ticketLines, this.sessionUserId, this.clock().getTime(), {
+      discountCode: input.discountCode,
+      paymentMethod: input.paymentMethod,
+      checkCapacity: false,
+    });
+    return priced.preview;
+  }
+
+  /** Participant-only Cash/PayID instructions for an awaiting manual-confirmation booking. */
+  async getBookingManualPaymentInstructions(bookingId: ID): Promise<ManualPaymentInstructionsView> {
+    await this.network();
+    this.syncFromStore();
+    const user = this.requireUser();
+    const booking = this.db.bookings.find((b) => b.id === bookingId && b.userId === user.id);
+    if (!booking) throw new ApiError('not_found', "We couldn't find that booking.");
+    const pay = this.db.payments.find(
+      (p) => p.bookingId === booking.id && (p.method === 'cash' || p.method === 'payid') && p.status === 'awaiting_manual_confirmation',
+    );
+    if (!pay || booking.status !== 'awaiting_manual_confirmation') {
+      throw new ApiError('conflict', 'Manual payment instructions are not available for this booking.');
+    }
+    const acc = this.ensureHostPaymentAccount(booking.hostId);
+    const isPayId = pay.method === 'payid';
+    return {
+      bookingId: booking.id,
+      bookingReference: booking.bookingReference,
+      method: pay.method as 'cash' | 'payid',
+      amountDueCents: pay.amountDueCents,
+      currency: pay.currency,
+      cashInstructions: !isPayId ? acc.cashInstructions || 'Pay the host directly at check-in and quote your booking reference.' : null,
+      payidIdentifierType: isPayId ? acc.payidIdentifierType : null,
+      payidIdentifier: isPayId ? acc.payidIdentifier : null,
+      payidAccountName: isPayId ? acc.payidAccountName : null,
+      payidInstructions: isPayId ? acc.payidInstructions || 'Include your booking reference in the transfer description.' : null,
+      holdExpiresAt: booking.holdExpiresAt,
+      note: 'Joinio does not process or deduct platform fees from Cash or PayID payments. Your booking stays awaiting confirmation until the host confirms receipt.',
+    };
+  }
+
+  // ─── Host Payment Settings (strictly singleton 'payments.settings') ───────
+
+  async getHostPaymentAccount(hostId: ID): Promise<HostPaymentAccountView> {
+    await this.network();
+    this.syncFromStore();
+    this.authorise(hostId, 'payments.settings');
+    return { ...this.ensureHostPaymentAccount(hostId) };
+  }
+
+  async updateHostPaymentAccount(hostId: ID, patch: HostPaymentAccountPatch): Promise<HostPaymentAccountView> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const { user } = this.authorise(hostId, 'payments.settings');
+      const acc = this.ensureHostPaymentAccount(hostId);
+      const errors = new FieldErrors();
+
+      const cashEnabled = patch.cashEnabled !== undefined ? patch.cashEnabled : acc.cashEnabled;
+      const cashInstructions = patch.cashInstructions !== undefined ? patch.cashInstructions.trim() : acc.cashInstructions;
+      const payidEnabled = patch.payidEnabled !== undefined ? patch.payidEnabled : acc.payidEnabled;
+      const payidIdentifierType = patch.payidIdentifierType !== undefined ? patch.payidIdentifierType : acc.payidIdentifierType;
+      const payidIdentifier = patch.payidIdentifier !== undefined ? patch.payidIdentifier.trim() : acc.payidIdentifier;
+      const payidAccountName = patch.payidAccountName !== undefined ? patch.payidAccountName.trim() : acc.payidAccountName;
+      const payidInstructions = patch.payidInstructions !== undefined ? patch.payidInstructions.trim() : acc.payidInstructions;
+      const autoExpire = patch.manualPaymentAutoExpireEnabled !== undefined ? patch.manualPaymentAutoExpireEnabled : acc.manualPaymentAutoExpireEnabled;
+      const holdMins = patch.manualPaymentHoldMinutes !== undefined ? patch.manualPaymentHoldMinutes : acc.manualPaymentHoldMinutes;
+
+      if (cashInstructions.length > 500) errors.add('cashInstructions', 'Keep Cash instructions under 500 characters.');
+      if (payidInstructions.length > 500) errors.add('payidInstructions', 'Keep PayID instructions under 500 characters.');
+      if (payidEnabled) {
+        if (!payidIdentifierType) errors.add('payidIdentifierType', 'Choose a PayID type.');
+        if (!payidIdentifier) errors.add('payidIdentifier', 'Enter your PayID identifier.');
+        if (!payidAccountName) errors.add('payidAccountName', 'Enter the PayID account name.');
+      }
+      if (autoExpire) {
+        if (holdMins === null || !Number.isInteger(holdMins) || holdMins < 15 || holdMins > 10080) {
+          errors.add('manualPaymentHoldMinutes', 'Enter a hold duration between 15 and 10,080 minutes.');
+        }
+      }
+      errors.throwIfAny();
+
+      Object.assign(acc, {
+        cashEnabled,
+        cashInstructions,
+        payidEnabled,
+        payidIdentifierType: payidEnabled ? payidIdentifierType : null,
+        payidIdentifier: payidEnabled ? payidIdentifier : '',
+        payidAccountName: payidEnabled ? payidAccountName : '',
+        payidInstructions: payidEnabled ? payidInstructions : '',
+        manualPaymentAutoExpireEnabled: autoExpire,
+        manualPaymentHoldMinutes: autoExpire ? holdMins : null,
+        updatedAt: this.nowIso(),
+      });
+
+      this.audit(hostId, user.id, 'payment.settings_updated', 'Manual payment settings', `cash=${cashEnabled}, payid=${payidEnabled}`);
+      this.commit();
+      return { ...acc };
+    });
+  }
+
+  /**
+   * Simulates Stripe Standard Connect test-mode onboarding in the local demo backend.
+   * Rejects live account strings; real OAuth onboarding runs via `supabase/functions/stripe-connect-oauth`.
+   */
+  async startStripeConnectTestOnboarding(hostId: ID, stripeAccountId?: string): Promise<HostPaymentAccountView> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const { user } = this.authorise(hostId, 'payments.settings');
+      const acc = this.ensureHostPaymentAccount(hostId);
+      const acctId = stripeAccountId?.trim() || acc.stripeAccountId || `acct_test_${uid('c').slice(2, 14)}`;
+      if (!/^acct_[A-Za-z0-9_]+$/.test(acctId)) {
+        throw new ApiError('validation', 'Enter a valid Stripe Standard Connect test account ID starting with acct_.', {
+          stripeAccountId: 'Account ID must start with acct_.',
+        });
+      }
+      if (/live/i.test(acctId)) {
+        throw new ApiError('validation', 'Only Stripe test-mode accounts are permitted in this environment.');
+      }
+      Object.assign(acc, {
+        stripeAccountId: acctId,
+        stripeOnboardingStatus: 'enabled',
+        chargesEnabled: true,
+        payoutsEnabled: true,
+        detailsSubmitted: true,
+        updatedAt: this.nowIso(),
+      });
+      this.audit(hostId, user.id, 'payment.settings_updated', 'Stripe Standard Connect (test mode)', acctId);
+      this.commit();
+      return { ...acc };
+    });
+  }
+
+  async disconnectStripeAccount(hostId: ID): Promise<HostPaymentAccountView> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const { user } = this.authorise(hostId, 'payments.settings');
+      const acc = this.ensureHostPaymentAccount(hostId);
+      Object.assign(acc, {
+        stripeOnboardingStatus: 'disconnected',
+        chargesEnabled: false,
+        payoutsEnabled: false,
+        updatedAt: this.nowIso(),
+      });
+      this.audit(hostId, user.id, 'payment.settings_updated', 'Stripe disconnected', acc.stripeAccountId);
+      this.commit();
+      return { ...acc };
+    });
+  }
+
+  // ─── Cash / PayID Manual Confirmation ──────────────────────────────────────
+
+  async confirmManualPayment(hostId: ID, paymentId: ID, note?: string): Promise<void> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const { user } = this.authorise(hostId, 'payments.manual_confirm');
+      const pay = this.db.payments.find((p) => p.id === paymentId && p.hostId === hostId);
+      if (!pay) throw new ApiError('not_found', "We couldn't find that payment record.");
+      if (pay.method !== 'cash' && pay.method !== 'payid') {
+        throw new ApiError('validation', 'Only Cash or PayID payments support manual confirmation.');
+      }
+      if (pay.status === 'succeeded') return; // Idempotent
+      if (pay.status !== 'awaiting_manual_confirmation') {
+        throw new ApiError('conflict', `Payment is ${pay.status} and cannot be manually confirmed.`);
+      }
+
+      const booking = pay.bookingId ? this.db.bookings.find((b) => b.id === pay.bookingId && b.hostId === hostId) : undefined;
+      if (pay.bookingId && (!booking || booking.status !== 'awaiting_manual_confirmation')) {
+        throw new ApiError('conflict', 'This booking is not awaiting manual confirmation.');
+      }
+
+      const nowIso = this.nowIso();
+      if (booking) {
+        booking.status = 'confirmed';
+        booking.paymentStatus = 'succeeded';
+        booking.holdExpiresAt = null;
+        booking.updatedAt = nowIso;
+        for (const r of this.db.discountRedemptions) {
+          if (r.bookingId === booking.id && r.status === 'held') {
+            r.status = 'applied';
+            r.updatedAt = nowIso;
+          }
+        }
+      }
+
+      pay.status = 'succeeded';
+      pay.amountCapturedCents = pay.amountDueCents;
+      pay.confirmedAt = nowIso;
+      pay.confirmedByUserId = user.id;
+      pay.manualReferenceNote = note?.trim() || pay.manualReferenceNote;
+      pay.updatedAt = nowIso;
+
+      // Record accrued offline Event platform fee separately (NEVER deducted from offline payment).
+      if (booking && booking.targetKind === 'event') {
+        const exists = this.db.offlinePlatformFeeRecords.some((f) => f.paymentId === pay.id);
+        if (!exists && pay.platformFeeCents > 0) {
+          const items = this.db.bookingItems.filter((bi) => bi.bookingId === booking.id);
+          const distinctRules = new Set(items.map((bi) => bi.feeRuleId).filter((id): id is ID => !!id));
+          const off: OfflinePlatformFeeRecord = {
+            id: uid('off'),
+            hostId,
+            bookingId: booking.id,
+            paymentId: pay.id,
+            feeSource: 'manual_payment',
+            feeRuleId: distinctRules.size === 1 ? Array.from(distinctRules)[0] : null,
+            feeAmountCents: pay.platformFeeCents,
+            currency: pay.currency,
+            status: 'accrued',
+            settlementReference: null,
+            notes: 'Accrued offline Event fee (not deducted from Cash/PayID payment).',
+            recordedAt: nowIso,
+            settledAt: null,
+            updatedByUserId: user.id,
+          };
+          this.db.offlinePlatformFeeRecords.push(off);
+        }
+      }
+
+      this.audit(
+        hostId,
+        user.id,
+        'payment.manual_confirmed',
+        booking?.bookingReference ?? pay.id,
+        `${pay.method.toUpperCase()} ${formatMoneyCents(pay.amountDueCents, pay.currency)}`,
+        pay.id,
+      );
+      this.commit();
+    });
+  }
+
+  // ─── Host Payments, Finance Summary, Offline Fees & Refunds ────────────────
+
+  private refundableTotals(paymentId: ID): { succeededRefunded: number; reservedRefunded: number; feeRefunded: number } {
+    let succeededRefunded = 0;
+    let reservedRefunded = 0;
+    let feeRefunded = 0;
+    for (const r of this.db.refunds) {
+      if (r.paymentId !== paymentId) continue;
+      if (r.status === 'succeeded') {
+        succeededRefunded += r.amountCents;
+        reservedRefunded += r.amountCents;
+        feeRefunded += r.platformFeeRefundedCents;
+      } else if (r.status === 'requested' || r.status === 'pending_provider') {
+        reservedRefunded += r.amountCents;
+        feeRefunded += r.platformFeeRefundedCents;
+      }
+    }
+    return { succeededRefunded, reservedRefunded, feeRefunded };
+  }
+
+  async listHostPayments(hostId: ID): Promise<HostPaymentView[]> {
+    await this.network();
+    this.syncFromStore();
+    const { membership, holderId } = this.authoriseAny(hostId, ['finance.view', 'payments.manual_confirm', 'refunds.manage']);
+    const canSeeEmail = can(membership, holderId, 'finance.view');
+    return this.db.payments
+      .filter((p) => p.hostId === hostId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((p) => {
+        const booking = p.bookingId ? this.db.bookings.find((b) => b.id === p.bookingId) : undefined;
+        const ev = booking?.eventId ? this.db.events.find((e) => e.id === booking.eventId) : undefined;
+        const participant = this.db.users.find((u) => u.id === p.userId);
+        const totals = this.refundableTotals(p.id);
+        return {
+          id: p.id,
+          bookingId: p.bookingId,
+          bookingReference: booking?.bookingReference ?? null,
+          bookingStatus: booking?.status ?? null,
+          eventTitle: ev?.title ?? 'Activity booking',
+          participantName: this.nameOf(p.userId),
+          participantEmail: canSeeEmail ? (participant?.email ?? null) : null,
+          method: p.method,
+          status: p.status,
+          currency: p.currency,
+          grossSubtotalCents: p.grossSubtotalCents,
+          hostDiscountCents: p.hostDiscountCents,
+          platformDiscountCents: p.platformDiscountCents,
+          amountDueCents: p.amountDueCents,
+          amountCapturedCents: p.amountCapturedCents,
+          platformFeeCents: p.platformFeeCents,
+          stripeApplicationFeeCents: p.stripeApplicationFeeCents,
+          stripePaymentIntentId: p.stripePaymentIntentId,
+          stripeCheckoutSessionId: p.stripeCheckoutSessionId,
+          manualReferenceNote: p.manualReferenceNote,
+          confirmedAt: p.confirmedAt,
+          confirmedByName: p.confirmedByUserId ? this.nameOf(p.confirmedByUserId) : null,
+          failureReason: p.failureReason,
+          refundedCents: totals.succeededRefunded,
+          refundableCents: p.status === 'succeeded' ? Math.max(0, p.amountCapturedCents - totals.reservedRefunded) : 0,
+          createdAt: p.createdAt,
+        };
+      });
+  }
+
+  async listHostOfflineFees(hostId: ID): Promise<OfflineFeeView[]> {
+    await this.network();
+    this.syncFromStore();
+    this.authorise(hostId, 'finance.view');
+    return this.db.offlinePlatformFeeRecords
+      .filter((f) => f.hostId === hostId)
+      .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))
+      .map((f) => ({
+        id: f.id,
+        bookingId: f.bookingId,
+        bookingReference: this.db.bookings.find((b) => b.id === f.bookingId)?.bookingReference ?? null,
+        paymentId: f.paymentId,
+        feeSource: f.feeSource,
+        feeAmountCents: f.feeAmountCents,
+        currency: f.currency,
+        status: f.status,
+        settlementReference: f.settlementReference,
+        notes: f.notes,
+        recordedAt: f.recordedAt,
+        settledAt: f.settledAt,
+      }));
+  }
+
+  async getHostFinancialSummary(hostId: ID): Promise<HostFinancialSummaryView> {
+    await this.network();
+    this.syncFromStore();
+    this.authorise(hostId, 'finance.view');
+    let stripeGrossCapturedCents = 0;
+    let stripePlatformFeeCents = 0;
+    let manualGrossConfirmedCents = 0;
+    let awaitingManualCount = 0;
+    let awaitingManualCents = 0;
+    let discountHostFundedCents = 0;
+    let discountPlatformFundedCents = 0;
+
+    for (const p of this.db.payments) {
+      if (p.hostId !== hostId) continue;
+      if (p.status === 'succeeded') {
+        discountHostFundedCents += p.hostDiscountCents;
+        discountPlatformFundedCents += p.platformDiscountCents;
+        if (p.method === 'stripe_card') {
+          stripeGrossCapturedCents += p.amountCapturedCents;
+          stripePlatformFeeCents += p.platformFeeCents;
+        } else {
+          manualGrossConfirmedCents += p.amountCapturedCents;
+        }
+      } else if (p.status === 'awaiting_manual_confirmation') {
+        awaitingManualCount += 1;
+        awaitingManualCents += p.amountDueCents;
+      }
+    }
+
+    let stripeRefundedCents = 0;
+    let manualRefundedCents = 0;
+    let pendingRefundCount = 0;
+    for (const r of this.db.refunds) {
+      if (r.hostId !== hostId) continue;
+      if (r.status === 'succeeded') {
+        if (r.refundMethod === 'stripe_refund') stripeRefundedCents += r.amountCents;
+        else manualRefundedCents += r.amountCents;
+      } else if (r.status === 'requested' || r.status === 'pending_provider') {
+        pendingRefundCount += 1;
+      }
+    }
+
+    let offlineFeesAccruedCents = 0;
+    let offlineFeesSettledCents = 0;
+    for (const f of this.db.offlinePlatformFeeRecords) {
+      if (f.hostId !== hostId) continue;
+      if (f.status === 'accrued' || f.status === 'invoiced') offlineFeesAccruedCents += f.feeAmountCents;
+      else if (f.status === 'settled') offlineFeesSettledCents += f.feeAmountCents;
+    }
+
+    return {
+      currency: 'AUD',
+      stripeGrossCapturedCents,
+      stripePlatformFeeCents,
+      stripeRefundedCents,
+      manualGrossConfirmedCents,
+      manualRefundedCents,
+      awaitingManualCount,
+      awaitingManualCents,
+      offlineFeesAccruedCents,
+      offlineFeesSettledCents,
+      pendingRefundCount,
+      discountHostFundedCents,
+      discountPlatformFundedCents,
+    };
+  }
+
+  async listHostRefunds(hostId: ID): Promise<RefundView[]> {
+    await this.network();
+    this.syncFromStore();
+    this.authoriseAny(hostId, ['finance.view', 'refunds.manage']);
+    return this.db.refunds
+      .filter((r) => r.hostId === hostId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((r) => ({
+        id: r.id,
+        paymentId: r.paymentId,
+        bookingId: r.bookingId,
+        bookingReference: r.bookingId ? (this.db.bookings.find((b) => b.id === r.bookingId)?.bookingReference ?? null) : null,
+        refundMethod: r.refundMethod,
+        status: r.status,
+        amountCents: r.amountCents,
+        platformFeeRefundedCents: r.platformFeeRefundedCents,
+        currency: r.currency,
+        reason: r.reason,
+        reasonDetail: r.reasonDetail,
+        stripeRefundId: r.stripeRefundId,
+        requestedByName: this.nameOf(r.requestedByUserId),
+        failureReason: r.failureReason,
+        processedAt: r.processedAt,
+        createdAt: r.createdAt,
+      }));
+  }
+
+  /**
+   * Submits a refund request.
+   * For Stripe payments, status ALWAYS stays 'pending_provider' until a verified refund webhook confirms it.
+   * For manual Cash/PayID payments, status becomes 'succeeded' immediately.
+   */
+  async requestRefund(hostId: ID, input: RequestRefundInput): Promise<RefundView> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const { user } = this.authorise(hostId, 'refunds.manage');
+      const pay = this.db.payments.find((p) => p.id === input.paymentId && p.hostId === hostId);
+      if (!pay) throw new ApiError('not_found', "We couldn't find that payment.");
+      if (pay.status !== 'succeeded') {
+        throw new ApiError('conflict', 'Only paid payments can be refunded.');
+      }
+      if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
+        throw new ApiError('validation', 'Refund amount must be a positive whole number of cents.');
+      }
+      const feeRefund = input.platformFeeRefundedCents ?? 0;
+      if (!Number.isInteger(feeRefund) || feeRefund < 0) {
+        throw new ApiError('validation', 'Platform fee refund must be zero or a positive number of cents.');
+      }
+
+      const totals = this.refundableTotals(pay.id);
+      if (totals.reservedRefunded + input.amountCents > pay.amountCapturedCents) {
+        const left = Math.max(0, pay.amountCapturedCents - totals.reservedRefunded);
+        throw new ApiError(
+          'conflict',
+          `Refund exceeds remaining refundable balance (${formatMoneyCents(left, pay.currency)}).`,
+        );
+      }
+      if (totals.feeRefunded + feeRefund > pay.platformFeeCents) {
+        throw new ApiError('conflict', 'Platform fee refund exceeds the original platform fee.');
+      }
+
+      const refundMethod: RefundMethod =
+        pay.method === 'stripe_card' ? 'stripe_refund' : pay.method === 'cash' ? 'manual_cash' : 'manual_payid';
+      const isStripe = refundMethod === 'stripe_refund';
+      const nowIso = this.nowIso();
+
+      const refund: RefundRecord = {
+        id: uid('ref'),
+        hostId,
+        paymentId: pay.id,
+        bookingId: pay.bookingId,
+        classPassId: pay.classPassId,
+        requestedByUserId: user.id,
+        refundMethod,
+        status: isStripe ? 'pending_provider' : 'succeeded',
+        amountCents: input.amountCents,
+        platformFeeRefundedCents: feeRefund,
+        creditsClawbackRequested: null,
+        currency: pay.currency,
+        reason: input.reason,
+        reasonDetail: input.reasonDetail?.trim() || null,
+        stripeRefundId: isStripe ? `re_test_${uid('r').slice(2, 16)}` : null,
+        failureReason: null,
+        processedAt: isStripe ? null : nowIso,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      this.db.refunds.push(refund);
+      this.audit(
+        hostId,
+        user.id,
+        'refund.recorded',
+        refund.stripeRefundId ?? refund.id,
+        `${refund.status} ${formatMoneyCents(refund.amountCents, refund.currency)}`,
+        refund.id,
+      );
+      this.commit();
+      return {
+        id: refund.id,
+        paymentId: refund.paymentId,
+        bookingId: refund.bookingId,
+        bookingReference: refund.bookingId ? (this.db.bookings.find((b) => b.id === refund.bookingId)?.bookingReference ?? null) : null,
+        refundMethod: refund.refundMethod,
+        status: refund.status,
+        amountCents: refund.amountCents,
+        platformFeeRefundedCents: refund.platformFeeRefundedCents,
+        currency: refund.currency,
+        reason: refund.reason,
+        reasonDetail: refund.reasonDetail,
+        stripeRefundId: refund.stripeRefundId,
+        requestedByName: this.nameOf(refund.requestedByUserId),
+        failureReason: refund.failureReason,
+        processedAt: refund.processedAt,
+        createdAt: refund.createdAt,
+      };
+    });
+  }
+
+  // ─── Host-Funded Discount Codes ('discounts.manage') ────────────────────────
+
+  async listHostDiscountCodes(hostId: ID): Promise<DiscountCode[]> {
+    await this.network();
+    this.syncFromStore();
+    this.authorise(hostId, 'discounts.manage');
+    return this.db.discountCodes
+      .filter((c) => c.fundingSource === 'host' && c.ownerHostId === hostId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((c) => ({ ...c }));
+  }
+
+  async upsertHostDiscountCode(hostId: ID, input: UpsertDiscountCodeInput): Promise<DiscountCode> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const { user } = this.authorise(hostId, 'discounts.manage');
+      const errors = new FieldErrors();
+
+      const existing = input.id
+        ? this.db.discountCodes.find((c) => c.id === input.id && c.fundingSource === 'host' && c.ownerHostId === hostId)
+        : undefined;
+      if (input.id && !existing) throw new ApiError('not_found', "We couldn't find that discount code.");
+
+      const code = input.code.trim().toUpperCase();
+      if (!/^[A-Z0-9][A-Z0-9_-]{1,31}$/.test(code)) {
+        errors.add('code', 'Use 2-32 uppercase letters, numbers, dashes or underscores.');
+      }
+      const conflict = this.db.discountCodes.find(
+        (c) =>
+          c.id !== existing?.id &&
+          c.code === code &&
+          (c.fundingSource === 'platform' || c.ownerHostId === hostId),
+      );
+      if (conflict) {
+        errors.add('code', 'That discount code is already in use.');
+      }
+
+      let percentBps: number | null = null;
+      let amountOffCents: number | null = null;
+      let currency: string | null = null;
+      if (input.discountType === 'percent') {
+        if (!Number.isInteger(input.percentBps) || (input.percentBps ?? 0) < 1 || (input.percentBps ?? 0) > 10000) {
+          errors.add('percentBps', 'Enter a percentage between 0.01% and 100%.');
+        } else {
+          percentBps = input.percentBps!;
+        }
+      } else {
+        currency = (input.currency ?? 'AUD').trim().toUpperCase();
+        if (!/^[A-Z]{3}$/.test(currency)) errors.add('currency', 'Use a 3-letter currency code such as AUD.');
+        if (!Number.isInteger(input.amountOffCents) || (input.amountOffCents ?? 0) <= 0) {
+          errors.add('amountOffCents', 'Enter a discount amount above $0.00.');
+        } else {
+          amountOffCents = input.amountOffCents!;
+        }
+      }
+
+      let targetEventId: ID | null = null;
+      if (input.scopeType === 'specific_event') {
+        const ev = this.db.events.find((e) => e.id === input.targetEventId && e.hostId === hostId);
+        if (!ev) errors.add('targetEventId', 'Choose one of your events.');
+        else targetEventId = ev.id;
+      }
+
+      if (input.startsAt && Number.isNaN(Date.parse(input.startsAt))) errors.add('startsAt', 'Enter a valid start date.');
+      if (input.expiresAt && Number.isNaN(Date.parse(input.expiresAt))) errors.add('expiresAt', 'Enter a valid expiry date.');
+      if (input.startsAt && input.expiresAt && Date.parse(input.expiresAt) <= Date.parse(input.startsAt)) {
+        errors.add('expiresAt', 'Expiry date must be after the start date.');
+      }
+      if (input.maxRedemptions !== undefined && input.maxRedemptions !== null && (!Number.isInteger(input.maxRedemptions) || input.maxRedemptions < 1)) {
+        errors.add('maxRedemptions', 'Maximum uses must be a whole number of at least 1.');
+      }
+      if (
+        input.maxRedemptionsPerUser !== undefined &&
+        input.maxRedemptionsPerUser !== null &&
+        (!Number.isInteger(input.maxRedemptionsPerUser) || input.maxRedemptionsPerUser < 1)
+      ) {
+        errors.add('maxRedemptionsPerUser', 'Per-user limit must be a whole number of at least 1.');
+      }
+
+      errors.throwIfAny();
+
+      const nowIso = this.nowIso();
+      const record: DiscountCode = {
+        id: existing?.id ?? uid('disc'),
+        fundingSource: 'host',
+        ownerHostId: hostId,
+        code,
+        discountType: input.discountType,
+        percentBps,
+        amountOffCents,
+        currency,
+        scopeType: input.scopeType,
+        targetHostId: hostId,
+        targetEventId,
+        targetClassSeriesId: null,
+        maxRedemptions: input.maxRedemptions ?? null,
+        redemptionsCount: existing?.redemptionsCount ?? 0,
+        maxRedemptionsPerUser: input.maxRedemptionsPerUser ?? null,
+        startsAt: input.startsAt ? new Date(input.startsAt).toISOString() : null,
+        expiresAt: input.expiresAt ? new Date(input.expiresAt).toISOString() : null,
+        isActive: input.isActive ?? existing?.isActive ?? true,
+        createdByUserId: existing?.createdByUserId ?? user.id,
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso,
+      };
+      if (existing) Object.assign(existing, record);
+      else this.db.discountCodes.push(record);
+      this.audit(hostId, user.id, 'discount.upserted', record.code, record.scopeType, record.id);
+      this.commit();
+      return { ...record };
+    });
+  }
+
+  async setDiscountCodeActive(hostId: ID, codeId: ID, isActive: boolean): Promise<DiscountCode> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const { user } = this.authorise(hostId, 'discounts.manage');
+      const code = this.db.discountCodes.find((c) => c.id === codeId && c.fundingSource === 'host' && c.ownerHostId === hostId);
+      if (!code) throw new ApiError('not_found', "We couldn't find that discount code.");
+      code.isActive = isActive;
+      code.updatedAt = this.nowIso();
+      this.audit(hostId, user.id, 'discount.status_changed', code.code, isActive ? 'active' : 'paused', code.id);
+      this.commit();
+      return { ...code };
+    });
+  }
+
+  // ─── Verified Stripe Webhook Ingestion (test mode; idempotent replay) ───────
+
+  async processVerifiedStripeWebhook(
+    rawBody: string,
+    signatureHeader: string,
+    secret: string,
+    nowSec?: number,
+  ): Promise<{ result: 'processed' | 'duplicate_ignored' | 'ignored'; stripeEventId: string }> {
+    const valid = await verifyStripeWebhookSignature(rawBody, signatureHeader, secret, nowSec);
+    if (!valid) {
+      throw new ApiError('unauthenticated', 'Invalid Stripe webhook signature.');
+    }
+    let event: StripeWebhookPayload;
+    try {
+      event = JSON.parse(rawBody) as StripeWebhookPayload;
+    } catch {
+      throw new ApiError('validation', 'Webhook payload is not valid JSON.');
+    }
+    if (!event.id || !event.type || !event.data?.object) {
+      throw new ApiError('validation', 'Webhook payload is missing required fields.');
+    }
+    if (event.livemode) {
+      throw new ApiError('forbidden', 'Live Stripe webhook events are rejected by the test-mode adapter.');
+    }
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      return this.applyStripeWebhookInternal(event);
+    });
+  }
+
+  /**
+   * Local demo-mode test webhook trigger. Signs the synthetic event with DEMO_WEBHOOK_SECRET and
+   * executes the exact same HMAC verification + idempotent handler as `processVerifiedStripeWebhook`.
+   * Restricted to the booking participant or a host member with `payments.settings`/`refunds.manage`.
+   */
+  async simulateTestStripeWebhook(event: StripeWebhookPayload): Promise<{ result: 'processed' | 'duplicate_ignored' | 'ignored'; stripeEventId: string }> {
+    await this.network();
+    this.syncFromStore();
+    const user = this.requireUser();
+    if (event.livemode) {
+      throw new ApiError('forbidden', 'Live Stripe events cannot be simulated.');
+    }
+
+    const obj = event.data.object;
+    const objId = typeof obj.id === 'string' ? obj.id : null;
+    const piId = typeof obj.payment_intent === 'string' ? obj.payment_intent : objId;
+    const refId = objId;
+    const pay =
+      this.db.payments.find(
+        (p) => (objId && p.stripeCheckoutSessionId === objId) || (piId && p.stripePaymentIntentId === piId),
+      ) ??
+      (refId
+        ? (() => {
+            const rf = this.db.refunds.find((r) => r.stripeRefundId === refId);
+            return rf ? this.db.payments.find((p) => p.id === rf.paymentId) : undefined;
+          })()
+        : undefined);
+
+    if (!pay) throw new ApiError('not_found', "We couldn't find the payment for this simulated Stripe event.");
+    const isOwnerOfPayment = pay.userId === user.id;
+    const host = this.db.hosts.find((h) => h.id === pay.hostId);
+    const mem = host ? this.liveMembership(host.id, user.id) : undefined;
+    const holderId = host ? this.paymentSettingsHolder(host) : null;
+    const isHostAuthorised =
+      !!mem && (can(mem, holderId, 'refunds.manage') || can(mem, holderId, 'payments.settings'));
+    if (!isOwnerOfPayment && !isHostAuthorised) {
+      throw new ApiError('forbidden', "You don't have permission to simulate webhooks for this payment.");
+    }
+
+    const rawBody = JSON.stringify(event);
+    const tsSec = Math.floor(this.clock().getTime() / 1000);
+    const sig = await signStripeWebhookPayload(rawBody, DEMO_WEBHOOK_SECRET, tsSec);
+    return this.processVerifiedStripeWebhook(rawBody, sig, DEMO_WEBHOOK_SECRET, tsSec);
+  }
+
+  private applyStripeWebhookInternal(event: StripeWebhookPayload): {
+    result: 'processed' | 'duplicate_ignored' | 'ignored';
+    stripeEventId: string;
+  } {
+    if (this.db.stripeWebhookEvents.some((w) => w.stripeEventId === event.id)) {
+      return { result: 'duplicate_ignored', stripeEventId: event.id };
+    }
+    const nowIso = this.nowIso();
+    const record = {
+      id: uid('wh'),
+      stripeEventId: event.id,
+      eventType: event.type,
+      stripeAccountId: event.account ?? null,
+      apiVersion: event.api_version ?? null,
+      livemode: false,
+      payload: event.data.object,
+      processingStatus: 'processing' as const,
+      attempts: 1,
+      lastError: null as string | null,
+      receivedAt: nowIso,
+      processedAt: null as string | null,
+    };
+    this.db.stripeWebhookEvents.push(record);
+
+    const obj = event.data.object;
+    const objId = typeof obj.id === 'string' ? obj.id : null;
+    let outcome: 'processed' | 'ignored' = 'processed';
+
+    if (event.type === 'checkout.session.completed' || event.type === 'payment_intent.succeeded') {
+      const sessionId = event.type === 'checkout.session.completed' ? objId : null;
+      const piId = event.type === 'checkout.session.completed'
+        ? (typeof obj.payment_intent === 'string' ? obj.payment_intent : null)
+        : objId;
+      const chargeId = typeof obj.latest_charge === 'string' ? obj.latest_charge : null;
+      const amountReported =
+        typeof obj.amount_received === 'number'
+          ? obj.amount_received
+          : typeof obj.amount_total === 'number'
+            ? obj.amount_total
+            : null;
+
+      const pay = this.db.payments.find(
+        (p) => (sessionId && p.stripeCheckoutSessionId === sessionId) || (piId && p.stripePaymentIntentId === piId),
+      );
+      if (!pay) {
+        outcome = 'ignored';
+      } else if (amountReported !== null && amountReported !== pay.amountDueCents) {
+        record.lastError = `Amount mismatch: expected ${pay.amountDueCents}, got ${amountReported}.`;
+        this.db.stripeWebhookEvents[this.db.stripeWebhookEvents.length - 1] = {
+          ...record,
+          processingStatus: 'failed',
+          processedAt: nowIso,
+        };
+        this.commit();
+        throw new ApiError('conflict', 'Webhook payment amount does not match booking total.');
+      } else if (pay.status !== 'succeeded') {
+        const booking = pay.bookingId ? this.db.bookings.find((b) => b.id === pay.bookingId) : undefined;
+        if (booking) {
+          if (booking.status === 'pending_payment') {
+            booking.status = 'confirmed';
+            booking.paymentStatus = 'succeeded';
+            booking.holdExpiresAt = null;
+            booking.updatedAt = nowIso;
+            for (const r of this.db.discountRedemptions) {
+              if (r.bookingId === booking.id && r.status === 'held') {
+                r.status = 'applied';
+                r.updatedAt = nowIso;
+              }
+            }
+            this.audit(
+              pay.hostId,
+              pay.userId,
+              'payment.stripe_confirmed',
+              booking.bookingReference,
+              `${event.id} ${formatMoneyCents(pay.amountDueCents, pay.currency)}`,
+              pay.id,
+            );
+          } else if (booking.status === 'expired' || booking.status === 'cancelled') {
+            // Late Stripe capture after hold expiry or cancellation: reclaim capacity if available, else queue duplicate refund.
+            let okCap = true;
+            if (booking.targetKind === 'event' && booking.eventId) {
+              const ev = this.db.events.find((e) => e.id === booking.eventId);
+              const items = this.db.bookingItems.filter((bi) => bi.bookingId === booking.id);
+              const qtyByTier = new Map<ID, number>();
+              let totalQty = 0;
+              for (const bi of items) {
+                if (bi.ticketTypeId) qtyByTier.set(bi.ticketTypeId, (qtyByTier.get(bi.ticketTypeId) ?? 0) + bi.quantity);
+                totalQty += bi.quantity;
+              }
+              for (const [tierId, q] of qtyByTier.entries()) {
+                const tier = this.db.eventTicketTypes.find((t) => t.id === tierId);
+                if (!tier || (tier.capacity !== null && tier.quantityAllocated + q > tier.capacity)) okCap = false;
+              }
+              if (!ev || (ev.overallCapacity !== null && ev.totalAllocated + totalQty > ev.overallCapacity)) okCap = false;
+              if (okCap && ev) {
+                for (const [tierId, q] of qtyByTier.entries()) {
+                  const tier = this.db.eventTicketTypes.find((t) => t.id === tierId)!;
+                  tier.quantityAllocated += q;
+                  tier.updatedAt = nowIso;
+                }
+                ev.totalAllocated += totalQty;
+                ev.updatedAt = nowIso;
+                booking.status = 'confirmed';
+                booking.paymentStatus = 'succeeded';
+                booking.holdExpiresAt = null;
+                booking.updatedAt = nowIso;
+              }
+            } else {
+              okCap = false;
+            }
+            if (!okCap) {
+              booking.paymentStatus = 'succeeded';
+              booking.updatedAt = nowIso;
+              this.db.refunds.push({
+                id: uid('ref'),
+                hostId: pay.hostId,
+                paymentId: pay.id,
+                bookingId: booking.id,
+                classPassId: null,
+                requestedByUserId: pay.userId,
+                refundMethod: 'stripe_refund',
+                status: 'requested',
+                amountCents: pay.amountDueCents,
+                platformFeeRefundedCents: pay.platformFeeCents,
+                creditsClawbackRequested: null,
+                currency: pay.currency,
+                reason: 'duplicate',
+                reasonDetail: 'Automatic refund requested: capacity filled or booking closed before late Stripe payment.',
+                stripeRefundId: null,
+                failureReason: null,
+                processedAt: null,
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              });
+              this.audit(
+                pay.hostId,
+                pay.userId,
+                'refund.oversell_auto_requested',
+                booking.bookingReference,
+                event.id,
+                pay.id,
+              );
+            }
+          }
+        }
+        pay.status = 'succeeded';
+        pay.amountCapturedCents = pay.amountDueCents;
+        pay.confirmedAt = nowIso;
+        if (chargeId) pay.stripeChargeId = chargeId;
+        if (piId) pay.stripePaymentIntentId = piId;
+        pay.updatedAt = nowIso;
+      }
+    } else if (event.type === 'payment_intent.payment_failed') {
+      const piId = objId;
+      const reason = typeof obj.failure_message === 'string' ? obj.failure_message : 'Card payment failed.';
+      const pay = this.db.payments.find((p) => piId && p.stripePaymentIntentId === piId);
+      if (!pay) outcome = 'ignored';
+      else if (pay.status !== 'succeeded') {
+        pay.status = 'failed';
+        pay.failureReason = reason;
+        pay.updatedAt = nowIso;
+        const booking = pay.bookingId ? this.db.bookings.find((b) => b.id === pay.bookingId) : undefined;
+        if (booking && booking.status === 'pending_payment') {
+          booking.paymentStatus = 'failed';
+          booking.updatedAt = nowIso;
+        }
+      }
+    } else if (event.type === 'checkout.session.expired') {
+      const sessionId = objId;
+      const pay = this.db.payments.find((p) => sessionId && p.stripeCheckoutSessionId === sessionId);
+      if (!pay) outcome = 'ignored';
+      else if (pay.status === 'initiated' || pay.status === 'pending_customer_action' || pay.status === 'failed') {
+        pay.status = 'expired';
+        pay.updatedAt = nowIso;
+        const booking = pay.bookingId ? this.db.bookings.find((b) => b.id === pay.bookingId) : undefined;
+        if (booking && booking.status === 'pending_payment') {
+          const items = this.db.bookingItems.filter((bi) => bi.bookingId === booking.id);
+          if (booking.targetKind === 'event' && booking.eventId) {
+            const ev = this.db.events.find((e) => e.id === booking.eventId);
+            let rel = 0;
+            for (const bi of items) {
+              const tier = bi.ticketTypeId ? this.db.eventTicketTypes.find((t) => t.id === bi.ticketTypeId) : undefined;
+              if (tier) {
+                tier.quantityAllocated = Math.max(0, tier.quantityAllocated - bi.quantity);
+                tier.updatedAt = nowIso;
+              }
+              rel += bi.quantity;
+            }
+            if (ev) {
+              ev.totalAllocated = Math.max(0, ev.totalAllocated - rel);
+              ev.updatedAt = nowIso;
+            }
+          }
+          this.reverseHeldDiscountRedemptions(booking.id, nowIso);
+          booking.status = 'expired';
+          booking.paymentStatus = 'expired';
+          booking.updatedAt = nowIso;
+        }
+      }
+    } else if (event.type === 'refund.updated' || event.type === 'charge.refunded') {
+      const refId = typeof obj.id === 'string' && event.type === 'refund.updated'
+        ? obj.id
+        : typeof obj.refund_id === 'string'
+          ? obj.refund_id
+          : null;
+      const refund = refId ? this.db.refunds.find((r) => r.stripeRefundId === refId) : undefined;
+      if (!refund) {
+        outcome = 'ignored';
+      } else {
+        const rawStatus = typeof obj.status === 'string' ? obj.status : event.type === 'charge.refunded' ? 'succeeded' : 'pending';
+        const nextStatus: RefundStatus =
+          rawStatus === 'succeeded'
+            ? 'succeeded'
+            : rawStatus === 'failed'
+              ? 'failed'
+              : rawStatus === 'canceled' || rawStatus === 'cancelled'
+                ? 'cancelled'
+                : 'pending_provider';
+        refund.status = nextStatus;
+        if (nextStatus === 'succeeded') refund.processedAt = nowIso;
+        if (nextStatus === 'failed' && typeof obj.failure_reason === 'string') refund.failureReason = obj.failure_reason;
+        refund.updatedAt = nowIso;
+      }
+    } else {
+      outcome = 'ignored';
+    }
+
+    this.db.stripeWebhookEvents[this.db.stripeWebhookEvents.length - 1] = {
+      ...record,
+      processingStatus: outcome,
+      processedAt: nowIso,
+    };
+    this.commit();
+    return { result: outcome, stripeEventId: event.id };
+  }
+
   // ─── Module 1 Schedule Adapter Methods (projected over single canonical model) ─
 
   private toLegacyActivityViewFromItem(item: ScheduleItemView): ActivityView {
@@ -2638,6 +5544,8 @@ export class MockBackend {
         currency: 'AUD',
         acceptsClassPass: false,
         creditsRequired: null,
+        lateCancelCutoffMinutes: null,
+        lateCancelForfeitsCredit: false,
         cancellationPolicySummary: '',
         status: 'active',
         createdBy: user.id,

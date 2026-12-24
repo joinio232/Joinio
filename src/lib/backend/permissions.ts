@@ -23,6 +23,10 @@ export const HOST_ACTIONS = [
   'tickets.manage',
   'classes.manage',
   'schedule.manage',
+  'payments.manual_confirm',
+  'refunds.manage',
+  'discounts.manage',
+  'finance.view',
   'payments.settings',
 ] as const;
 export type HostAction = (typeof HOST_ACTIONS)[number];
@@ -45,6 +49,10 @@ export const GRANTABLE_PERMISSIONS = [
   'tickets.manage',
   'classes.manage',
   'schedule.manage',
+  'payments.manual_confirm',
+  'refunds.manage',
+  'discounts.manage',
+  'finance.view',
 ] as const;
 export type GrantablePermission = (typeof GRANTABLE_PERMISSIONS)[number];
 
