@@ -578,7 +578,7 @@ describe('Module 4 — Database migration v9 -> v10', () => {
     const migratedApi = makeApi(v9Store);
     const migratedDb = JSON.parse(v9Store.getItem(DB_KEY)!) as Database;
     expect(migratedApi).toBeDefined();
-    expect(migratedDb.version).toBe(10);
+    expect(migratedDb.version).toBe(11);
     expect(migratedDb.hosts).toHaveLength(3);
     expect(migratedDb.eventPlatformFeeRules).toHaveLength(3);
     expect(migratedDb.hostPaymentAccounts).toHaveLength(3);

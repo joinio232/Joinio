@@ -475,7 +475,7 @@ describe('Module 3 — Class Session Selection, Duplicate Guard, Concurrency & C
     expect(CLAY).toBe('hst_clay');
 
     const saved = JSON.parse(store.getItem('joinio.demo.db')!);
-    expect(saved.version).toBe(10);
+    expect(saved.version).toBe(11);
     expect(saved.classPassProducts).toBeDefined();
     expect(saved.hostParticipantRestrictions).toEqual([]);
     expect(saved.passRefundHolds).toEqual([]);
@@ -484,7 +484,7 @@ describe('Module 3 — Class Session Selection, Duplicate Guard, Concurrency & C
     store.setItem('joinio.demo.db', JSON.stringify(saved));
     const migratedV8 = new MockBackend({ store, latencyMs: [0, 0], now: () => now });
     expect((await migratedV8.getPublicClassSeries('cls_n_reformer')).lateCancelForfeitsCredit).toBe(true);
-    expect(JSON.parse(store.getItem('joinio.demo.db')!).version).toBe(10);
+    expect(JSON.parse(store.getItem('joinio.demo.db')!).version).toBe(11);
   });
 });
 
