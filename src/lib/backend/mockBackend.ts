@@ -28,6 +28,8 @@ import {
   RECURRENCE_FREQUENCIES,
   type ActivityKind,
   type ActivityView,
+  type AttendanceStatus,
+  type AttendanceTrackingMode,
   type AuditAction,
   type AuditView,
   type BookingDetailView,
@@ -40,6 +42,7 @@ import {
   type Category,
   type CategoryScope,
   type ClassCreditLedgerEntry,
+  type ClassPassStatus,
   type ClassRecurrenceSlot,
   type ClassSeries,
   type ClassSeriesStatus,
@@ -64,9 +67,18 @@ import {
   type FollowedHostView,
   type GenerateSessionsResult,
   type Host,
+  type HostBookingItemView,
+  type HostBookingView,
+  type HostClassPassView,
   type HostColor,
   type HostFinancialSummaryView,
   type HostFollowStatus,
+  type HostKnownParticipantView,
+  type HostNoShowPolicy,
+  type HostNoShowPolicyView,
+  type HostOperationalReportView,
+  type HostParticipantRestriction,
+  type HostParticipantRestrictionView,
   type HostPaymentAccount,
   type HostPaymentAccountView,
   type HostPaymentView,
@@ -84,13 +96,18 @@ import {
   type MyInvitation,
   type MyPaymentTransactionView,
   type MyRefundSummary,
+  type NotificationCategory,
+  type NotificationView,
+  type NoShowPenaltyType,
   type OfflineFeeView,
   type OfflinePlatformFeeRecord,
+  type OperationalActivitySummary,
   type OutboxEmail,
   type ParticipantClassPass,
   type PayIdIdentifierType,
   type PaymentMethod,
   type PaymentRecord,
+  type PolicyAppliesTo,
   type PricingTierSnapshot,
   type PublicClassSeriesDetailView,
   type PublicClassSessionView,
@@ -104,6 +121,9 @@ import {
   type RefundRecord,
   type RefundStatus,
   type RefundView,
+  type RestrictionSourceReason,
+  type RestrictionStatus,
+  type RestrictionType,
   type ScheduleItemView,
   type SessionUser,
   type TeamMember,
@@ -235,6 +255,7 @@ export interface CreateEventInput {
   streetAddress?: string;
   organizerName?: string;
   overallCapacity?: number | null;
+  attendanceTrackingMode?: AttendanceTrackingMode;
   acceptsStripe?: boolean;
   acceptsManualPayment?: boolean;
 }
@@ -282,6 +303,7 @@ export interface CreateClassSeriesInput {
   currency?: string | null;
   acceptsClassPass?: boolean;
   creditsRequired?: number | null;
+  attendanceTrackingMode?: AttendanceTrackingMode;
   acceptsStripe?: boolean;
   acceptsManualPayment?: boolean;
   lateCancelCutoffMinutes?: number | null;
@@ -364,6 +386,48 @@ export interface UpsertDiscountCodeInput {
   startsAt?: string | null;
   expiresAt?: string | null;
   isActive?: boolean;
+}
+
+export interface HostBookingsFilter {
+  targetKind?: 'all' | 'event' | 'class';
+  eventId?: ID;
+  seriesId?: ID;
+  classSessionId?: ID;
+  status?: BookingStatus | 'all';
+  paymentStatus?: BookingPaymentStatus | 'all';
+  attendanceStatus?: AttendanceStatus | 'all';
+  query?: string;
+}
+
+export interface RecordAttendanceInput {
+  attendanceStatus: Exclude<AttendanceStatus, 'not_applicable'>;
+  checkedInCount?: number;
+}
+
+export interface CreateHostRestrictionInput {
+  userId: ID;
+  restrictionType: RestrictionType;
+  sourceReason?: RestrictionSourceReason;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  internalNote: string;
+}
+
+export interface CreateDraftNoShowPolicyInput {
+  policyName?: string;
+  appliesTo: PolicyAppliesTo;
+  penaltyType: NoShowPenaltyType;
+  noShowStrikeThreshold?: number | null;
+  rollingWindowDays?: number | null;
+  restrictionDurationDays?: number | null;
+  notes?: string;
+  attemptActivation?: boolean;
+}
+
+export interface AdjustClassPassCreditsInput {
+  creditsDelta: number;
+  reason: string;
+  idempotencyKey?: string;
 }
 
 export interface StripeWebhookPayload {
@@ -518,14 +582,15 @@ export class MockBackend {
       try {
         const parsed = JSON.parse(raw) as Partial<Database> & { version?: number };
         if (parsed.version === DB_VERSION) return parsed as Database;
-        // Migrate v4..v9 localStorage data to v10 schema without discarding accounts, hosts, events, classes or bookings.
+        // Migrate v4..v10 localStorage data to v11 schema without discarding accounts, hosts, events, classes or bookings.
         if (
           parsed.version === 4 ||
           parsed.version === 5 ||
           parsed.version === 6 ||
           parsed.version === 7 ||
           parsed.version === 8 ||
-          parsed.version === 9
+          parsed.version === 9 ||
+          parsed.version === 10
         ) {
           const seeded = createSeed(this.clock());
           const existingAccounts = new Map((parsed.hostPaymentAccounts ?? []).map((a) => [a.hostId, a]));
@@ -560,6 +625,40 @@ export class MockBackend {
               updatedAt: nowIso,
             };
           });
+          const events = (parsed.events ?? seeded.events).map((ev) => ({
+            ...ev,
+            attendanceTrackingMode: ev.attendanceTrackingMode ?? 'optional',
+          }));
+          const classSeries = (parsed.classSeries ?? seeded.classSeries).map((cs) => ({
+            ...cs,
+            acceptsClassPass: cs.acceptsClassPass ?? false,
+            creditsRequired: cs.creditsRequired ?? null,
+            lateCancelCutoffMinutes: cs.lateCancelCutoffMinutes ?? null,
+            lateCancelForfeitsCredit: cs.lateCancelForfeitsCredit ?? false,
+            attendanceTrackingMode: cs.attendanceTrackingMode ?? 'optional',
+          }));
+          const classSessions = parsed.classSessions ?? seeded.classSessions;
+          const eventMap = new Map(events.map((e) => [e.id, e]));
+          const sessionMap = new Map(classSessions.map((s) => [s.id, s]));
+          const seriesMap = new Map(classSeries.map((c) => [c.id, c]));
+          const bookings = (parsed.bookings ?? []).map((b) => {
+            let mode: AttendanceTrackingMode = 'optional';
+            if (b.targetKind === 'event' && b.eventId) {
+              mode = eventMap.get(b.eventId)?.attendanceTrackingMode ?? 'optional';
+            } else if (b.targetKind === 'class' && b.classSessionId) {
+              const cs = sessionMap.get(b.classSessionId);
+              if (cs) mode = seriesMap.get(cs.classSeriesId)?.attendanceTrackingMode ?? 'optional';
+            }
+            const defaultAtt: AttendanceStatus =
+              b.status === 'confirmed' ? (mode === 'disabled' ? 'not_applicable' : 'unrecorded') : 'not_applicable';
+            return {
+              ...b,
+              attendanceStatus: b.attendanceStatus ?? defaultAtt,
+              checkedInCount: b.checkedInCount ?? 0,
+              attendanceRecordedAt: b.attendanceRecordedAt ?? null,
+              attendanceRecordedBy: b.attendanceRecordedBy ?? null,
+            };
+          });
           const migrated: Database = {
             version: DB_VERSION,
             users: parsed.users ?? seeded.users,
@@ -572,24 +671,19 @@ export class MockBackend {
             outbox: parsed.outbox ?? seeded.outbox,
             resetTokens: parsed.resetTokens ?? [],
             categories: parsed.categories && parsed.categories.length > 0 ? parsed.categories : DEFAULT_CATEGORIES.map((c) => ({ ...c })),
-            events: parsed.events ?? seeded.events,
+            events,
             eventTicketTypes: parsed.eventTicketTypes ?? seeded.eventTicketTypes,
             externalEventListings: parsed.externalEventListings ?? seeded.externalEventListings,
-            classSeries: (parsed.classSeries ?? seeded.classSeries).map((cs) => ({
-              ...cs,
-              acceptsClassPass: cs.acceptsClassPass ?? false,
-              creditsRequired: cs.creditsRequired ?? null,
-              lateCancelCutoffMinutes: cs.lateCancelCutoffMinutes ?? null,
-              lateCancelForfeitsCredit: cs.lateCancelForfeitsCredit ?? false,
-            })),
+            classSeries,
             classRecurrenceSlots: parsed.classRecurrenceSlots ?? seeded.classRecurrenceSlots,
-            classSessions: parsed.classSessions ?? seeded.classSessions,
+            classSessions,
             classPassProducts: parsed.classPassProducts ?? seeded.classPassProducts,
             classPassEligibleSeries: parsed.classPassEligibleSeries ?? seeded.classPassEligibleSeries,
             participantClassPasses: parsed.participantClassPasses ?? seeded.participantClassPasses,
             passRefundHolds: parsed.passRefundHolds ?? [],
             classCreditLedgerEntries: parsed.classCreditLedgerEntries ?? seeded.classCreditLedgerEntries,
             hostParticipantRestrictions: parsed.hostParticipantRestrictions ?? [],
+            hostNoShowPolicies: parsed.hostNoShowPolicies ?? [],
             hostPaymentAccounts,
             eventPlatformFeeRules:
               parsed.eventPlatformFeeRules && parsed.eventPlatformFeeRules.length > 0
@@ -597,12 +691,13 @@ export class MockBackend {
                 : seeded.eventPlatformFeeRules,
             discountCodes: parsed.discountCodes ?? seeded.discountCodes,
             discountRedemptions: parsed.discountRedemptions ?? [],
-            bookings: parsed.bookings ?? [],
+            bookings,
             bookingItems: parsed.bookingItems ?? [],
             payments: parsed.payments ?? [],
             refunds: parsed.refunds ?? [],
             offlinePlatformFeeRecords: parsed.offlinePlatformFeeRecords ?? [],
             stripeWebhookEvents: parsed.stripeWebhookEvents ?? [],
+            notifications: parsed.notifications ?? [],
           };
           this.store.setItem(DB_KEY, JSON.stringify(migrated));
           return migrated;
@@ -763,6 +858,90 @@ export class MockBackend {
 
   private sendEmail(email: Omit<OutboxEmail, 'id' | 'createdAt'>) {
     this.db.outbox.unshift({ ...email, id: uid('out'), createdAt: this.nowIso() });
+  }
+
+  /** Appends an in-app notification with dedupKey guard to prevent duplicate delivery. */
+  private emitNotification(params: {
+    recipientUserId: ID;
+    hostId?: ID | null;
+    category: NotificationCategory;
+    title: string;
+    body: string;
+    actionPath?: string | null;
+    relatedEntityType?: string | null;
+    relatedEntityId?: ID | null;
+    dedupKey?: string | null;
+  }) {
+    const key = params.dedupKey?.trim() || null;
+    if (key && this.db.notifications.some((n) => n.dedupKey === key)) {
+      return;
+    }
+    this.db.notifications.unshift({
+      id: uid('ntf'),
+      recipientUserId: params.recipientUserId,
+      hostId: params.hostId ?? null,
+      category: params.category,
+      channel: 'in_app',
+      title: params.title,
+      body: params.body,
+      actionPath: params.actionPath ?? null,
+      relatedEntityType: params.relatedEntityType ?? null,
+      relatedEntityId: params.relatedEntityId ?? null,
+      dedupKey: key,
+      readAt: null,
+      createdAt: this.nowIso(),
+    });
+  }
+
+  private resolveBookingAttendanceMode(booking: BookingRecord): AttendanceTrackingMode {
+    if (booking.targetKind === 'event' && booking.eventId) {
+      return this.db.events.find((e) => e.id === booking.eventId)?.attendanceTrackingMode ?? 'optional';
+    }
+    if (booking.targetKind === 'class' && booking.classSessionId) {
+      const cs = this.db.classSessions.find((s) => s.id === booking.classSessionId);
+      if (cs) {
+        return this.db.classSeries.find((c) => c.id === cs.classSeriesId)?.attendanceTrackingMode ?? 'optional';
+      }
+    }
+    return 'optional';
+  }
+
+  private effectiveBookingAttendanceStatus(booking: BookingRecord): AttendanceStatus {
+    const mode = this.resolveBookingAttendanceMode(booking);
+    if (booking.status !== 'confirmed') return booking.attendanceStatus ?? 'not_applicable';
+    if (mode === 'disabled') {
+      return booking.attendanceStatus && booking.attendanceStatus !== 'unrecorded'
+        ? booking.attendanceStatus
+        : 'not_applicable';
+    }
+    return booking.attendanceStatus && booking.attendanceStatus !== 'not_applicable'
+      ? booking.attendanceStatus
+      : 'unrecorded';
+  }
+
+  private userHasHostRelationship(hostId: ID, userId: ID): boolean {
+    return (
+      this.db.bookings.some((b) => b.hostId === hostId && b.userId === userId) ||
+      this.db.participantClassPasses.some((p) => p.hostId === hostId && p.userId === userId)
+    );
+  }
+
+  private isRestrictionCurrentlyEnforced(r: HostParticipantRestriction, nowMs: number): boolean {
+    if (r.status !== 'active') return false;
+    const startsMs = Date.parse(r.startsAt);
+    const endsMs = r.endsAt === null ? null : Date.parse(r.endsAt);
+    const started = !Number.isFinite(startsMs) || startsMs <= nowMs;
+    const notEnded = endsMs === null || !Number.isFinite(endsMs) || endsMs > nowMs;
+    return started && notEnded;
+  }
+
+  private effectiveRestrictionStatus(r: HostParticipantRestriction, nowMs: number): RestrictionStatus {
+    if (r.status === 'lifted') return 'lifted';
+    if (r.endsAt !== null) {
+      const endsMs = Date.parse(r.endsAt);
+      if (Number.isFinite(endsMs) && endsMs <= nowMs) return 'expired';
+    }
+    return r.status;
   }
 
   private summary(host: Host): HostSummary {
@@ -1375,6 +1554,19 @@ export class MockBackend {
       actionLabel: 'Review invitation',
       actionPath: `/invite/${invitation.token}`,
     });
+    if (existingUser) {
+      this.emitNotification({
+        recipientUserId: existingUser.id,
+        hostId,
+        category: 'team_invite',
+        title: `Team invitation from ${host.name}`,
+        body: `${inviter} invited you to join as ${ROLE_LABELS[input.role]}.`,
+        actionPath: `/invite/${invitation.token}`,
+        relatedEntityType: 'invitation',
+        relatedEntityId: invitation.id,
+        dedupKey: `inv_${invitation.id}`,
+      });
+    }
     this.commit();
     return this.toInvitationView(invitation);
   }
@@ -1452,6 +1644,7 @@ export class MockBackend {
       .map((t) => ({ ...t }));
     return {
       ...rest,
+      attendanceTrackingMode: ev.attendanceTrackingMode ?? 'optional',
       category: { ...this.categoryById(ev.categoryId) },
       ticketTypes,
     };
@@ -1527,6 +1720,10 @@ export class MockBackend {
     if (overallCapacity !== null && (!Number.isInteger(overallCapacity) || overallCapacity <= 0)) {
       errors.add('overallCapacity', 'Capacity must be a whole number above 0, or leave empty for unlimited.');
     }
+    const attendanceTrackingMode: AttendanceTrackingMode = input.attendanceTrackingMode ?? 'optional';
+    if (attendanceTrackingMode !== 'disabled' && attendanceTrackingMode !== 'optional') {
+      errors.add('attendanceTrackingMode', 'Choose disabled or optional attendance tracking.');
+    }
 
     const city = (input.city ?? '').trim();
     const suburb = (input.suburb ?? '').trim();
@@ -1562,6 +1759,7 @@ export class MockBackend {
       overallCapacity,
       totalAllocated: 0,
       status: 'draft',
+      attendanceTrackingMode,
       acceptsStripe: input.acceptsStripe ?? (acc.stripeOnboardingStatus === 'enabled' && acc.chargesEnabled),
       acceptsManualPayment: input.acceptsManualPayment ?? true,
       cancellationReason: null,
@@ -1646,6 +1844,13 @@ export class MockBackend {
       }
     }
     if (patch.coverUrl !== undefined) this.validateCoverImage(errors, 'coverUrl', patch.coverUrl);
+    const nextAttendanceMode: AttendanceTrackingMode =
+      patch.attendanceTrackingMode !== undefined
+        ? patch.attendanceTrackingMode
+        : (ev.attendanceTrackingMode ?? 'optional');
+    if (nextAttendanceMode !== 'disabled' && nextAttendanceMode !== 'optional') {
+      errors.add('attendanceTrackingMode', 'Choose disabled or optional attendance tracking.');
+    }
 
     errors.throwIfAny();
 
@@ -1663,6 +1868,7 @@ export class MockBackend {
       streetAddress: nextAddress,
       organizerName: nextOrg,
       overallCapacity: nextOverallCap,
+      attendanceTrackingMode: nextAttendanceMode,
       acceptsStripe: patch.acceptsStripe !== undefined ? patch.acceptsStripe : ev.acceptsStripe,
       acceptsManualPayment:
         patch.acceptsManualPayment !== undefined ? patch.acceptsManualPayment : ev.acceptsManualPayment,
@@ -1926,6 +2132,24 @@ export class MockBackend {
     ev.cancellationReason = trimmedReason;
     ev.updatedAt = now;
     this.audit(hostId, user.id, 'event.cancelled', ev.title, ev.cancellationReason, ev.id);
+    const affectedUsers = new Set(
+      this.db.bookings
+        .filter((b) => b.eventId === ev.id && ACTIVE_BOOKING_STATUSES.has(b.status))
+        .map((b) => b.userId),
+    );
+    for (const recipientUserId of affectedUsers) {
+      this.emitNotification({
+        recipientUserId,
+        hostId,
+        category: 'schedule_change',
+        title: `Event cancelled: ${ev.title}`,
+        body: `Reason: ${ev.cancellationReason}`,
+        actionPath: `/events/${ev.id}`,
+        relatedEntityType: 'event',
+        relatedEntityId: ev.id,
+        dedupKey: `sched_cancel_evt_${ev.id}_${recipientUserId}`,
+      });
+    }
     this.commit();
     return this.toEventView(ev);
   }
@@ -1948,6 +2172,7 @@ export class MockBackend {
     const stripeReady = acc.stripeOnboardingStatus === 'enabled' && acc.chargesEnabled;
     return {
       ...rest,
+      attendanceTrackingMode: s.attendanceTrackingMode ?? 'optional',
       acceptsStripe: s.acceptsStripe ?? stripeReady,
       acceptsManualPayment: s.acceptsManualPayment ?? true,
       category: { ...this.categoryById(s.categoryId) },
@@ -2070,6 +2295,10 @@ export class MockBackend {
       errors.add('cancellationPolicySummary', `Keep this under ${EVENT_LIMITS.policySummaryMax} characters.`);
     }
     this.validateCoverImage(errors, 'coverUrl', input.coverUrl);
+    const attendanceTrackingMode: AttendanceTrackingMode = input.attendanceTrackingMode ?? 'optional';
+    if (attendanceTrackingMode !== 'disabled' && attendanceTrackingMode !== 'optional') {
+      errors.add('attendanceTrackingMode', 'Choose disabled or optional attendance tracking.');
+    }
 
     errors.throwIfAny();
 
@@ -2104,6 +2333,7 @@ export class MockBackend {
       lateCancelForfeitsCredit,
       cancellationPolicySummary,
       status: 'active',
+      attendanceTrackingMode,
       createdBy: user.id,
       createdAt: now,
       updatedAt: now,
@@ -2206,6 +2436,13 @@ export class MockBackend {
     }
 
     if (patch.coverUrl !== undefined) this.validateCoverImage(errors, 'coverUrl', patch.coverUrl);
+    const nextAttendanceMode: AttendanceTrackingMode =
+      patch.attendanceTrackingMode !== undefined
+        ? patch.attendanceTrackingMode
+        : (series.attendanceTrackingMode ?? 'optional');
+    if (nextAttendanceMode !== 'disabled' && nextAttendanceMode !== 'optional') {
+      errors.add('attendanceTrackingMode', 'Choose disabled or optional attendance tracking.');
+    }
 
     errors.throwIfAny();
 
@@ -2233,6 +2470,7 @@ export class MockBackend {
       currency: nextCurrency,
       acceptsClassPass: nextAcceptsClassPass,
       creditsRequired: nextCreditsRequired,
+      attendanceTrackingMode: nextAttendanceMode,
       acceptsStripe: patch.acceptsStripe !== undefined ? patch.acceptsStripe : series.acceptsStripe,
       acceptsManualPayment:
         patch.acceptsManualPayment !== undefined ? patch.acceptsManualPayment : series.acceptsManualPayment,
@@ -2732,6 +2970,24 @@ export class MockBackend {
     session.cancellationReason = reason?.trim() || null;
     session.updatedAt = now;
     this.audit(hostId, user.id, 'class_session.cancelled', series?.title ?? 'Class', session.cancellationReason ?? session.startsAt, session.id);
+    const affectedUsers = new Set(
+      this.db.bookings
+        .filter((b) => b.classSessionId === session.id && ACTIVE_BOOKING_STATUSES.has(b.status))
+        .map((b) => b.userId),
+    );
+    for (const recipientUserId of affectedUsers) {
+      this.emitNotification({
+        recipientUserId,
+        hostId,
+        category: 'schedule_change',
+        title: `Class session cancelled: ${series?.title ?? 'Class'}`,
+        body: session.cancellationReason ? `Reason: ${session.cancellationReason}` : 'Your scheduled class session has been cancelled by the host.',
+        actionPath: series ? `/classes/${series.id}` : '/home',
+        relatedEntityType: 'class_session',
+        relatedEntityId: session.id,
+        dedupKey: `sched_cancel_ses_${session.id}_${recipientUserId}`,
+      });
+    }
     this.commit();
     return { ...session };
   }
@@ -3374,15 +3630,13 @@ export class MockBackend {
    * internalNote nor participantReason is ever exposed to restricted participants.
    */
   private assertNotBookingRestricted(hostId: ID, userId: ID, nowMs: number) {
-    const blocked = this.db.hostParticipantRestrictions.some((r) => {
-      if (r.hostId !== hostId || r.userId !== userId || r.status !== 'active') return false;
-      if (r.restrictionType !== 'booking_blocked') return false;
-      const startsMs = Date.parse(r.startsAt);
-      const endsMs = r.endsAt === null ? null : Date.parse(r.endsAt);
-      const started = !Number.isFinite(startsMs) || startsMs <= nowMs;
-      const notEnded = endsMs === null || !Number.isFinite(endsMs) || endsMs > nowMs;
-      return started && notEnded;
-    });
+    const blocked = this.db.hostParticipantRestrictions.some(
+      (r) =>
+        r.hostId === hostId &&
+        r.userId === userId &&
+        r.restrictionType === 'booking_blocked' &&
+        this.isRestrictionCurrentlyEnforced(r, nowMs),
+    );
     if (blocked) {
       throw new ApiError('forbidden', 'Booking with this host is currently restricted.');
     }
@@ -3713,6 +3967,9 @@ export class MockBackend {
       feeDisclosure: booking.targetKind === 'event' ? STRIPE_FEE_DISCLOSURE : undefined,
       refundedCents,
       refunds,
+      attendanceStatus: this.effectiveBookingAttendanceStatus(booking),
+      checkedInCount: booking.checkedInCount ?? 0,
+      attendanceRecordedAt: booking.attendanceRecordedAt ?? null,
       totalCents: booking.totalCents,
       currency: booking.currency,
       usesClassPass,
@@ -3843,6 +4100,13 @@ export class MockBackend {
         cancelledAt: null,
         cancellationReason: null,
         cancellationCreditOutcome: 'none',
+        attendanceStatus:
+          status === 'confirmed'
+            ? (ev.attendanceTrackingMode === 'disabled' ? 'not_applicable' : 'unrecorded')
+            : 'not_applicable',
+        checkedInCount: 0,
+        attendanceRecordedAt: null,
+        attendanceRecordedBy: null,
         createdAt: nowIso,
         updatedAt: nowIso,
       };
@@ -3939,6 +4203,32 @@ export class MockBackend {
         });
       }
 
+      if (booking.status === 'confirmed') {
+        this.emitNotification({
+          recipientUserId: user.id,
+          hostId: ev.hostId,
+          category: 'booking',
+          title: `Booking confirmed: ${ev.title}`,
+          body: `Reference ${booking.bookingReference} is confirmed.`,
+          actionPath: `/bookings/${booking.id}`,
+          relatedEntityType: 'booking',
+          relatedEntityId: booking.id,
+          dedupKey: `bkg_conf_${booking.id}`,
+        });
+      } else if (booking.status === 'awaiting_manual_confirmation') {
+        this.emitNotification({
+          recipientUserId: user.id,
+          hostId: ev.hostId,
+          category: 'payment',
+          title: `Payment instructions ready: ${ev.title}`,
+          body: `Follow the host's payment instructions for booking ${booking.bookingReference}.`,
+          actionPath: `/bookings/${booking.id}`,
+          relatedEntityType: 'booking',
+          relatedEntityId: booking.id,
+          dedupKey: `bkg_manual_${booking.id}`,
+        });
+      }
+
       this.commit();
       return this.toBookingDetailView(booking);
     });
@@ -4030,6 +4320,10 @@ export class MockBackend {
           cancelledAt: null,
           cancellationReason: null,
           cancellationCreditOutcome: 'none',
+          attendanceStatus: series.attendanceTrackingMode === 'disabled' ? 'not_applicable' : 'unrecorded',
+          checkedInCount: 0,
+          attendanceRecordedAt: null,
+          attendanceRecordedBy: null,
           createdAt: nowIso,
           updatedAt: nowIso,
         };
@@ -4077,6 +4371,17 @@ export class MockBackend {
         this.db.bookings.push(booking);
         this.db.bookingItems.push(item);
         this.db.classCreditLedgerEntries.push(ledgerEntry);
+        this.emitNotification({
+          recipientUserId: user.id,
+          hostId: session.hostId,
+          category: 'booking',
+          title: `Booking confirmed: ${series.title}`,
+          body: `Reference ${booking.bookingReference} (${eligibility.creditsRequired} credit redeemed).`,
+          actionPath: `/bookings/${booking.id}`,
+          relatedEntityType: 'booking',
+          relatedEntityId: booking.id,
+          dedupKey: `bkg_conf_${booking.id}`,
+        });
         this.commit();
         return this.toBookingDetailView(booking);
       }
@@ -4135,6 +4440,13 @@ export class MockBackend {
         cancelledAt: null,
         cancellationReason: null,
         cancellationCreditOutcome: 'none',
+        attendanceStatus:
+          status === 'confirmed'
+            ? (series.attendanceTrackingMode === 'disabled' ? 'not_applicable' : 'unrecorded')
+            : 'not_applicable',
+        checkedInCount: 0,
+        attendanceRecordedAt: null,
+        attendanceRecordedBy: null,
         createdAt: nowIso,
         updatedAt: nowIso,
       };
@@ -4180,6 +4492,32 @@ export class MockBackend {
           nowIso,
         });
         this.db.payments.push(pay);
+      }
+
+      if (booking.status === 'confirmed') {
+        this.emitNotification({
+          recipientUserId: user.id,
+          hostId: session.hostId,
+          category: 'booking',
+          title: `Booking confirmed: ${series.title}`,
+          body: `Reference ${booking.bookingReference} is confirmed.`,
+          actionPath: `/bookings/${booking.id}`,
+          relatedEntityType: 'booking',
+          relatedEntityId: booking.id,
+          dedupKey: `bkg_conf_${booking.id}`,
+        });
+      } else if (booking.status === 'awaiting_manual_confirmation') {
+        this.emitNotification({
+          recipientUserId: user.id,
+          hostId: session.hostId,
+          category: 'payment',
+          title: `Payment instructions ready: ${series.title}`,
+          body: `Complete your offline payment for booking ${booking.bookingReference}.`,
+          actionPath: `/bookings/${booking.id}`,
+          relatedEntityType: 'booking',
+          relatedEntityId: booking.id,
+          dedupKey: `bkg_manual_${booking.id}`,
+        });
       }
 
       this.commit();
@@ -4398,6 +4736,17 @@ export class MockBackend {
       booking.cancelledAt = nowIso;
       booking.cancellationReason = reason?.trim() || null;
       booking.updatedAt = nowIso;
+      this.emitNotification({
+        recipientUserId: user.id,
+        hostId: booking.hostId,
+        category: 'booking',
+        title: `Booking cancelled: ${detail.title}`,
+        body: `Booking ${booking.bookingReference} has been cancelled.`,
+        actionPath: `/bookings/${booking.id}`,
+        relatedEntityType: 'booking',
+        relatedEntityId: booking.id,
+        dedupKey: `bkg_cancel_${booking.id}`,
+      });
       this.commit();
       return this.toBookingDetailView(booking);
     });
@@ -4452,15 +4801,13 @@ export class MockBackend {
 
   private assertPaymentMethodAllowed(hostId: ID, userId: ID, method: PaymentMethod, nowMs: number) {
     if (method !== 'cash' && method !== 'payid') return;
-    const blocked = this.db.hostParticipantRestrictions.some((r) => {
-      if (r.hostId !== hostId || r.userId !== userId || r.status !== 'active') return false;
-      if (r.restrictionType !== 'manual_payment_blocked' && r.restrictionType !== 'prepayment_required') return false;
-      const startsMs = Date.parse(r.startsAt);
-      const endsMs = r.endsAt === null ? null : Date.parse(r.endsAt);
-      const started = !Number.isFinite(startsMs) || startsMs <= nowMs;
-      const notEnded = endsMs === null || !Number.isFinite(endsMs) || endsMs > nowMs;
-      return started && notEnded;
-    });
+    const blocked = this.db.hostParticipantRestrictions.some(
+      (r) =>
+        r.hostId === hostId &&
+        r.userId === userId &&
+        (r.restrictionType === 'manual_payment_blocked' || r.restrictionType === 'prepayment_required') &&
+        this.isRestrictionCurrentlyEnforced(r, nowMs),
+    );
     if (blocked) {
       throw new ApiError('forbidden', 'This payment method is currently unavailable for your account with this host.');
     }
@@ -4904,6 +5251,10 @@ export class MockBackend {
         booking.status = 'confirmed';
         booking.paymentStatus = 'succeeded';
         booking.holdExpiresAt = null;
+        if (!booking.attendanceRecordedAt) {
+          booking.attendanceStatus =
+            this.resolveBookingAttendanceMode(booking) === 'disabled' ? 'not_applicable' : 'unrecorded';
+        }
         booking.updatedAt = nowIso;
         for (const r of this.db.discountRedemptions) {
           if (r.bookingId === booking.id && r.status === 'held') {
@@ -4954,6 +5305,17 @@ export class MockBackend {
         `${pay.method.toUpperCase()} ${formatMoneyCents(pay.amountDueCents, pay.currency)}`,
         pay.id,
       );
+      this.emitNotification({
+        recipientUserId: pay.userId,
+        hostId,
+        category: 'payment',
+        title: `Payment confirmed: ${this.resolveBookingActivityTitle(booking)}`,
+        body: `Your ${pay.method.toUpperCase()} payment for ${booking?.bookingReference ?? 'your booking'} was confirmed.`,
+        actionPath: booking ? `/bookings/${booking.id}` : '/home',
+        relatedEntityType: 'payment',
+        relatedEntityId: pay.id,
+        dedupKey: `pay_manual_ok_${pay.id}`,
+      });
       this.commit();
     });
   }
@@ -5208,6 +5570,17 @@ export class MockBackend {
         `${refund.status} ${formatMoneyCents(refund.amountCents, refund.currency)}`,
         refund.id,
       );
+      this.emitNotification({
+        recipientUserId: pay.userId,
+        hostId,
+        category: 'payment',
+        title: isStripe ? 'Refund submitted to Stripe' : 'Manual refund recorded',
+        body: `${formatMoneyCents(refund.amountCents, refund.currency)} for ${this.resolveBookingActivityTitle(pay.bookingId ? this.db.bookings.find((b) => b.id === pay.bookingId) : undefined)}.`,
+        actionPath: pay.bookingId ? `/bookings/${pay.bookingId}` : '/home',
+        relatedEntityType: 'refund',
+        relatedEntityId: refund.id,
+        dedupKey: `ref_req_${refund.id}`,
+      });
       this.commit();
       return {
         id: refund.id,
@@ -5496,6 +5869,10 @@ export class MockBackend {
             booking.status = 'confirmed';
             booking.paymentStatus = 'succeeded';
             booking.holdExpiresAt = null;
+            if (!booking.attendanceRecordedAt) {
+              booking.attendanceStatus =
+                this.resolveBookingAttendanceMode(booking) === 'disabled' ? 'not_applicable' : 'unrecorded';
+            }
             booking.updatedAt = nowIso;
             for (const r of this.db.discountRedemptions) {
               if (r.bookingId === booking.id && r.status === 'held') {
@@ -5503,6 +5880,17 @@ export class MockBackend {
                 r.updatedAt = nowIso;
               }
             }
+            this.emitNotification({
+              recipientUserId: booking.userId,
+              hostId: booking.hostId,
+              category: 'booking',
+              title: `Booking confirmed: ${this.resolveBookingActivityTitle(booking)}`,
+              body: `Payment succeeded for booking ${booking.bookingReference}.`,
+              actionPath: `/bookings/${booking.id}`,
+              relatedEntityType: 'booking',
+              relatedEntityId: booking.id,
+              dedupKey: `bkg_conf_${booking.id}`,
+            });
             this.audit(
               pay.hostId,
               pay.userId,
@@ -5539,6 +5927,10 @@ export class MockBackend {
                 booking.status = 'confirmed';
                 booking.paymentStatus = 'succeeded';
                 booking.holdExpiresAt = null;
+                if (!booking.attendanceRecordedAt) {
+                  booking.attendanceStatus =
+                    this.resolveBookingAttendanceMode(booking) === 'disabled' ? 'not_applicable' : 'unrecorded';
+                }
                 booking.updatedAt = nowIso;
               }
             } else if (booking.targetKind === 'class' && booking.classSessionId) {
@@ -5551,6 +5943,10 @@ export class MockBackend {
                 booking.status = 'confirmed';
                 booking.paymentStatus = 'succeeded';
                 booking.holdExpiresAt = null;
+                if (!booking.attendanceRecordedAt) {
+                  booking.attendanceStatus =
+                    this.resolveBookingAttendanceMode(booking) === 'disabled' ? 'not_applicable' : 'unrecorded';
+                }
                 booking.updatedAt = nowIso;
               }
             } else {
@@ -5611,6 +6007,17 @@ export class MockBackend {
         if (booking && booking.status === 'pending_payment') {
           booking.paymentStatus = 'failed';
           booking.updatedAt = nowIso;
+          this.emitNotification({
+            recipientUserId: booking.userId,
+            hostId: booking.hostId,
+            category: 'payment',
+            title: `Card payment failed: ${this.resolveBookingActivityTitle(booking)}`,
+            body: `${reason} Booking ${booking.bookingReference} requires a retry before it can be confirmed.`,
+            actionPath: `/bookings/${booking.id}`,
+            relatedEntityType: 'payment',
+            relatedEntityId: pay.id,
+            dedupKey: `pay_fail_${pay.id}_${event.id}`,
+          });
         }
       }
     } else if (event.type === 'checkout.session.expired') {
@@ -5649,6 +6056,17 @@ export class MockBackend {
           booking.status = 'expired';
           booking.paymentStatus = 'expired';
           booking.updatedAt = nowIso;
+          this.emitNotification({
+            recipientUserId: booking.userId,
+            hostId: booking.hostId,
+            category: 'payment',
+            title: `Checkout expired: ${this.resolveBookingActivityTitle(booking)}`,
+            body: `Booking ${booking.bookingReference} hold expired cleanly without charge.`,
+            actionPath: `/bookings/${booking.id}`,
+            relatedEntityType: 'booking',
+            relatedEntityId: booking.id,
+            dedupKey: `bkg_exp_${booking.id}`,
+          });
         }
       }
     } else if (event.type === 'refund.updated' || event.type === 'charge.refunded') {
@@ -5671,7 +6089,23 @@ export class MockBackend {
                 ? 'cancelled'
                 : 'pending_provider';
         refund.status = nextStatus;
-        if (nextStatus === 'succeeded') refund.processedAt = nowIso;
+        if (nextStatus === 'succeeded') {
+          refund.processedAt = nowIso;
+          const refundPay = this.db.payments.find((p) => p.id === refund.paymentId);
+          if (refundPay) {
+            this.emitNotification({
+              recipientUserId: refundPay.userId,
+              hostId: refund.hostId,
+              category: 'payment',
+              title: `Refund confirmed: ${formatMoneyCents(refund.amountCents, refund.currency)}`,
+              body: `Stripe confirmed the refund for ${this.resolveBookingActivityTitle(refund.bookingId ? this.db.bookings.find((b) => b.id === refund.bookingId) : undefined)}.`,
+              actionPath: refund.bookingId ? `/bookings/${refund.bookingId}` : '/home',
+              relatedEntityType: 'refund',
+              relatedEntityId: refund.id,
+              dedupKey: `ref_done_${refund.id}`,
+            });
+          }
+        }
         if (nextStatus === 'failed' && typeof obj.failure_reason === 'string') refund.failureReason = obj.failure_reason;
         refund.updatedAt = nowIso;
       }
@@ -6011,6 +6445,947 @@ export class MockBackend {
     inv.respondedBy = user.id;
     this.audit(inv.hostId, user.id, 'invitation.declined', this.nameOf(user.id));
     this.commit();
+  }
+
+  // ─── Module 5: Host Bookings, Attendance, Restrictions, Passes, Reports & Notifications ───
+
+  private toHostBookingView(booking: BookingRecord, canSeeFinanceAndEmail: boolean): HostBookingView {
+    const rawItems = this.db.bookingItems.filter((bi) => bi.bookingId === booking.id);
+    let activityTitle = 'Activity booking';
+    let startsAt = booking.createdAt;
+    let endsAt = booking.createdAt;
+    let timezone = this.db.hosts.find((h) => h.id === booking.hostId)?.timezone ?? 'Australia/Melbourne';
+    let location = '';
+    let parentSeriesId: ID | null = null;
+    let trackingMode: AttendanceTrackingMode = 'optional';
+
+    if (booking.targetKind === 'event' && booking.eventId) {
+      const ev = this.db.events.find((e) => e.id === booking.eventId);
+      if (ev) {
+        activityTitle = ev.title;
+        startsAt = ev.startsAt;
+        endsAt = ev.endsAt;
+        timezone = ev.timezone;
+        location = [ev.venueName, ev.suburb || ev.city].filter(Boolean).join(', ');
+        trackingMode = ev.attendanceTrackingMode ?? 'optional';
+      }
+    } else if (booking.targetKind === 'class' && booking.classSessionId) {
+      const cs = this.db.classSessions.find((s) => s.id === booking.classSessionId);
+      const series = cs ? this.db.classSeries.find((c) => c.id === cs.classSeriesId) : undefined;
+      if (cs && series) {
+        parentSeriesId = series.id;
+        activityTitle = series.title;
+        startsAt = cs.startsAt;
+        endsAt = cs.endsAt;
+        timezone = series.timezone;
+        location = [cs.locationOverride ?? series.defaultLocation, series.suburb || series.city].filter(Boolean).join(', ');
+        trackingMode = series.attendanceTrackingMode ?? 'optional';
+      }
+    }
+
+    const participant = this.db.users.find((u) => u.id === booking.userId);
+    const items: HostBookingItemView[] = rawItems.map((bi) => {
+      const settlementMethod = bi.settlementMethod ?? (bi.itemKind === 'event_ticket' ? 'event_ticket' : 'drop_in');
+      const label =
+        bi.itemKind === 'event_ticket'
+          ? (bi.ticketTypeNameSnapshot ??
+            this.db.eventTicketTypes.find((t) => t.id === bi.ticketTypeId)?.name ??
+            'Event ticket')
+          : settlementMethod === 'class_credit'
+            ? 'Class Pass credit'
+            : bi.unitPriceCentsSnapshot === 0
+              ? 'Free class spot'
+              : 'Drop-in spot';
+      return {
+        id: bi.id,
+        itemKind: bi.itemKind,
+        label,
+        settlementMethod,
+        pricingTier: bi.pricingTierSnapshot,
+        quantity: bi.quantity,
+        creditCostSnapshot: bi.creditCostSnapshot ?? null,
+        lineNetDueCents: canSeeFinanceAndEmail ? (bi.lineNetDueCents ?? bi.lineGrossCents) : null,
+        unitPriceCents: canSeeFinanceAndEmail ? bi.unitPriceCentsSnapshot : null,
+      };
+    });
+
+    const totalQuantity = items.reduce((s, item) => s + item.quantity, 0);
+    const creditsUsed = items.reduce(
+      (s, item) => s + (item.settlementMethod === 'class_credit' ? (item.creditCostSnapshot ?? 0) : 0),
+      0,
+    );
+    const itemsSummary =
+      items.length > 0
+        ? items.map((i) => `${i.quantity} × ${i.label}`).join(', ')
+        : '1 spot';
+    const payment = this.db.payments.find((p) => p.bookingId === booking.id);
+    const nowMs = this.clock().getTime();
+    const hasActiveRestriction = this.db.hostParticipantRestrictions.some(
+      (r) => r.hostId === booking.hostId && r.userId === booking.userId && this.isRestrictionCurrentlyEnforced(r, nowMs),
+    );
+
+    return {
+      id: booking.id,
+      bookingReference: booking.bookingReference,
+      targetKind: booking.targetKind,
+      eventId: booking.eventId,
+      classSessionId: booking.classSessionId,
+      parentSeriesId,
+      activityTitle,
+      startsAt,
+      endsAt,
+      timezone,
+      location,
+      participantUserId: booking.userId,
+      participantName: this.nameOf(booking.userId),
+      participantEmail: canSeeFinanceAndEmail ? (participant?.email ?? null) : null,
+      status: booking.status,
+      paymentStatus: booking.paymentStatus,
+      paymentMethod: payment?.method ?? booking.paymentMethod ?? null,
+      totalCents: canSeeFinanceAndEmail ? booking.totalCents : null,
+      currency: booking.currency,
+      totalQuantity,
+      usesClassPass: creditsUsed > 0,
+      creditsUsed,
+      attendanceTrackingMode: trackingMode,
+      attendanceStatus: this.effectiveBookingAttendanceStatus(booking),
+      checkedInCount: booking.checkedInCount ?? 0,
+      attendanceRecordedAt: booking.attendanceRecordedAt ?? null,
+      attendanceRecordedByName: booking.attendanceRecordedBy ? this.nameOf(booking.attendanceRecordedBy) : null,
+      hasActiveRestriction,
+      itemsSummary,
+      items,
+      createdAt: booking.createdAt,
+      cancelledAt: booking.cancelledAt,
+      cancellationReason: booking.cancellationReason,
+    };
+  }
+
+  async listHostBookings(hostId: ID, filters?: HostBookingsFilter): Promise<HostBookingView[]> {
+    await this.network();
+    this.syncFromStore();
+    const { host, membership } = this.authorise(hostId, 'bookings.view');
+    const holderId = this.paymentSettingsHolder(host);
+    const canSeeFinanceAndEmail = membership.role === 'owner' || can(membership, holderId, 'finance.view');
+    const q = filters?.query?.trim().toLowerCase() ?? '';
+
+    return this.db.bookings
+      .filter((b) => b.hostId === hostId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((b) => this.toHostBookingView(b, canSeeFinanceAndEmail))
+      .filter((row) => {
+        if (filters?.targetKind && filters.targetKind !== 'all' && row.targetKind !== filters.targetKind) return false;
+        if (filters?.eventId && row.eventId !== filters.eventId) return false;
+        if (filters?.seriesId && row.parentSeriesId !== filters.seriesId) return false;
+        if (filters?.classSessionId && row.classSessionId !== filters.classSessionId) return false;
+        if (filters?.status && filters.status !== 'all' && row.status !== filters.status) return false;
+        if (filters?.paymentStatus && filters.paymentStatus !== 'all' && row.paymentStatus !== filters.paymentStatus) {
+          return false;
+        }
+        if (
+          filters?.attendanceStatus &&
+          filters.attendanceStatus !== 'all' &&
+          row.attendanceStatus !== filters.attendanceStatus
+        ) {
+          return false;
+        }
+        if (q) {
+          const hay = [
+            row.bookingReference,
+            row.participantName,
+            row.activityTitle,
+            row.itemsSummary,
+            ...(canSeeFinanceAndEmail && row.participantEmail ? [row.participantEmail] : []),
+          ]
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+  }
+
+  async getHostBookingDetail(hostId: ID, bookingId: ID): Promise<HostBookingView> {
+    await this.network();
+    this.syncFromStore();
+    const { host, membership } = this.authorise(hostId, 'bookings.view');
+    const holderId = this.paymentSettingsHolder(host);
+    const canSeeFinanceAndEmail = membership.role === 'owner' || can(membership, holderId, 'finance.view');
+    const booking = this.db.bookings.find((b) => b.id === bookingId && b.hostId === hostId);
+    if (!booking) throw new ApiError('not_found', "We couldn't find that booking.");
+    return this.toHostBookingView(booking, canSeeFinanceAndEmail);
+  }
+
+  /**
+   * Records attendance matching SQL `public.record_booking_attendance` RPC rules:
+   * - Requires 'attendance.record'
+   * - Confirmed bookings only, and parent activity must have attendanceTrackingMode = 'optional'
+   * - Never mutates booking status, payments, class pass credits, or automated restrictions
+   * - Records immutable `attendance.recorded` audit log entry.
+   */
+  async recordBookingAttendance(hostId: ID, bookingId: ID, input: RecordAttendanceInput): Promise<HostBookingView> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const { user, host, membership } = this.authorise(hostId, 'attendance.record');
+      const holderId = this.paymentSettingsHolder(host);
+      const allowed: Array<Exclude<AttendanceStatus, 'not_applicable'>> = [
+        'unrecorded',
+        'checked_in',
+        'no_show',
+        'excused',
+      ];
+      if (!allowed.includes(input.attendanceStatus)) {
+        throw new ApiError('validation', 'Choose a valid attendance status.');
+      }
+
+      const booking = this.db.bookings.find((b) => b.id === bookingId && b.hostId === hostId);
+      if (!booking) throw new ApiError('not_found', "We couldn't find that booking.");
+      if (booking.status !== 'confirmed') {
+        throw new ApiError('conflict', 'Attendance can only be recorded for confirmed bookings.');
+      }
+      if (this.resolveBookingAttendanceMode(booking) === 'disabled') {
+        throw new ApiError('conflict', 'Attendance tracking is disabled for this activity.');
+      }
+
+      const totalQty = this.db.bookingItems
+        .filter((bi) => bi.bookingId === booking.id)
+        .reduce((sum, bi) => sum + bi.quantity, 0);
+      const maxCheckIn = Math.max(1, totalQty);
+      const checkedInCount =
+        input.attendanceStatus === 'checked_in' ? (input.checkedInCount ?? maxCheckIn) : 0;
+
+      if (
+        input.attendanceStatus === 'checked_in' &&
+        (!Number.isInteger(checkedInCount) || checkedInCount < 1 || checkedInCount > maxCheckIn)
+      ) {
+        throw new ApiError(
+          'validation',
+          `Attended count must be a whole number between 1 and ${maxCheckIn}.`,
+          { checkedInCount: `Enter a whole number between 1 and ${maxCheckIn}.` },
+        );
+      }
+
+      const nowIso = this.nowIso();
+      booking.attendanceStatus = input.attendanceStatus;
+      booking.checkedInCount = checkedInCount;
+      booking.attendanceRecordedAt = nowIso;
+      booking.attendanceRecordedBy = user.id;
+      booking.updatedAt = nowIso;
+
+      this.audit(
+        hostId,
+        user.id,
+        'attendance.recorded',
+        booking.bookingReference,
+        input.attendanceStatus === 'checked_in'
+          ? `checked_in (${checkedInCount}/${maxCheckIn})`
+          : input.attendanceStatus,
+        booking.id,
+      );
+      this.commit();
+
+      const canSeeFinanceAndEmail = membership.role === 'owner' || can(membership, holderId, 'finance.view');
+      return this.toHostBookingView(booking, canSeeFinanceAndEmail);
+    });
+  }
+
+  async listHostKnownParticipants(hostId: ID): Promise<HostKnownParticipantView[]> {
+    await this.network();
+    this.syncFromStore();
+    const { host, membership } = this.authoriseAny(hostId, ['bookings.view', 'restrictions.manage', 'passes.manage']);
+    const holderId = this.paymentSettingsHolder(host);
+    const canSeeEmail = membership.role === 'owner' || can(membership, holderId, 'finance.view');
+    const byUser = new Map<ID, {
+      totalBookingsCount: number;
+      confirmedBookingsCount: number;
+      activePassCount: number;
+      lastActivityAt: string | null;
+    }>();
+
+    for (const b of this.db.bookings) {
+      if (b.hostId !== hostId) continue;
+      const prev = byUser.get(b.userId) ?? {
+        totalBookingsCount: 0,
+        confirmedBookingsCount: 0,
+        activePassCount: 0,
+        lastActivityAt: null,
+      };
+      prev.totalBookingsCount += 1;
+      if (b.status === 'confirmed') prev.confirmedBookingsCount += 1;
+      if (!prev.lastActivityAt || b.createdAt > prev.lastActivityAt) prev.lastActivityAt = b.createdAt;
+      byUser.set(b.userId, prev);
+    }
+
+    for (const pass of this.db.participantClassPasses) {
+      if (pass.hostId !== hostId) continue;
+      const prev = byUser.get(pass.userId) ?? {
+        totalBookingsCount: 0,
+        confirmedBookingsCount: 0,
+        activePassCount: 0,
+        lastActivityAt: null,
+      };
+      if (pass.status === 'active') prev.activePassCount += 1;
+      if (!prev.lastActivityAt || pass.purchasedAt > prev.lastActivityAt) prev.lastActivityAt = pass.purchasedAt;
+      byUser.set(pass.userId, prev);
+    }
+
+    return Array.from(byUser.entries())
+      .map(([userId, stats]) => {
+        const u = this.db.users.find((rec) => rec.id === userId);
+        return {
+          userId,
+          fullName: this.nameOf(userId),
+          email: canSeeEmail ? (u?.email ?? null) : null,
+          ...stats,
+        };
+      })
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+  }
+
+  private toHostRestrictionView(
+    r: HostParticipantRestriction,
+    canSeeInternalNote: boolean,
+    canSeeEmail: boolean,
+    nowMs: number,
+  ): HostParticipantRestrictionView {
+    const participant = this.db.users.find((u) => u.id === r.userId);
+    return {
+      id: r.id,
+      userId: r.userId,
+      participantName: this.nameOf(r.userId),
+      participantEmail: canSeeEmail ? (participant?.email ?? null) : null,
+      restrictionType: r.restrictionType,
+      sourceReason: r.sourceReason,
+      status: this.effectiveRestrictionStatus(r, nowMs),
+      isCurrentlyEnforced: this.isRestrictionCurrentlyEnforced(r, nowMs),
+      startsAt: r.startsAt,
+      endsAt: r.endsAt,
+      internalNote: canSeeInternalNote ? r.internalNote : null,
+      createdByName: r.createdByUserId ? this.nameOf(r.createdByUserId) : 'System',
+      liftedByName: r.liftedByUserId ? this.nameOf(r.liftedByUserId) : null,
+      liftedAt: r.liftedAt,
+      liftReason: r.liftReason,
+      createdAt: r.createdAt,
+    };
+  }
+
+  async listHostRestrictions(hostId: ID): Promise<HostParticipantRestrictionView[]> {
+    await this.network();
+    this.syncFromStore();
+    const { host, membership } = this.authoriseAny(hostId, ['restrictions.manage', 'bookings.view']);
+    const holderId = this.paymentSettingsHolder(host);
+    const canSeeInternalNote = can(membership, holderId, 'restrictions.manage');
+    const canSeeEmail = membership.role === 'owner' || can(membership, holderId, 'finance.view');
+    const nowMs = this.clock().getTime();
+    return this.db.hostParticipantRestrictions
+      .filter((r) => r.hostId === hostId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((r) => this.toHostRestrictionView(r, canSeeInternalNote, canSeeEmail, nowMs));
+  }
+
+  async createHostRestriction(
+    hostId: ID,
+    input: CreateHostRestrictionInput,
+  ): Promise<HostParticipantRestrictionView> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const { user, host, membership } = this.authorise(hostId, 'restrictions.manage');
+      const holderId = this.paymentSettingsHolder(host);
+
+      if (input.sourceReason === 'no_show_policy' || input.sourceReason === 'late_cancellation') {
+        throw new ApiError(
+          'forbidden',
+          'Automated policy restrictions are disabled pending Product Owner approval.',
+        );
+      }
+
+      const errors = new FieldErrors();
+      const allowedTypes: RestrictionType[] = ['booking_blocked', 'manual_payment_blocked', 'prepayment_required'];
+      if (!allowedTypes.includes(input.restrictionType)) {
+        errors.add('restrictionType', 'Choose a supported restriction type.');
+      }
+
+      const targetUser = this.db.users.find((u) => u.id === input.userId);
+      if (!targetUser || !this.userHasHostRelationship(hostId, input.userId)) {
+        errors.add('userId', 'Select a participant who has booked or holds a pass with this host.');
+      }
+
+      const nowMs = this.clock().getTime();
+      const nowIso = this.nowIso();
+      const startsIso = input.startsAt?.trim() ? input.startsAt.trim() : nowIso;
+      const startsMs = Date.parse(startsIso);
+      if (!Number.isFinite(startsMs)) {
+        errors.add('startsAt', 'Enter a valid start date and time.');
+      }
+      const endsIso = input.endsAt?.trim() ? input.endsAt.trim() : null;
+      const endsMs = endsIso !== null ? Date.parse(endsIso) : null;
+      if (endsIso !== null && (!Number.isFinite(endsMs!) || (Number.isFinite(startsMs) && endsMs! <= startsMs))) {
+        errors.add('endsAt', 'Expiry date and time must be later than the start time.');
+      }
+
+      const note = (input.internalNote ?? '').trim();
+      if (note.length < 2) {
+        errors.add('internalNote', 'Enter an internal host note explaining this manual restriction.');
+      } else if (note.length > 500) {
+        errors.add('internalNote', 'Keep the internal note under 500 characters.');
+      }
+      errors.throwIfAny();
+
+      const overlapping = this.db.hostParticipantRestrictions.some(
+        (r) =>
+          r.hostId === hostId &&
+          r.userId === input.userId &&
+          r.restrictionType === input.restrictionType &&
+          r.status === 'active' &&
+          this.effectiveRestrictionStatus(r, nowMs) === 'active' &&
+          (r.endsAt === null || Date.parse(r.endsAt) > startsMs),
+      );
+      if (overlapping) {
+        throw new ApiError('conflict', 'This participant already has an active restriction of that type with this host.');
+      }
+
+      const sourceReason: RestrictionSourceReason = input.sourceReason === 'manual' ? 'manual' : 'manual_host_action';
+      const participantReason =
+        input.restrictionType === 'booking_blocked'
+          ? 'Booking with this host is currently restricted.'
+          : 'This payment method is currently unavailable for your account with this host.';
+
+      const rec: HostParticipantRestriction = {
+        id: uid('rst'),
+        hostId,
+        userId: input.userId,
+        restrictionType: input.restrictionType,
+        sourceReason,
+        status: 'active',
+        startsAt: new Date(startsMs).toISOString(),
+        endsAt: endsMs !== null ? new Date(endsMs).toISOString() : null,
+        participantReason,
+        internalNote: note,
+        createdByUserId: user.id,
+        liftedByUserId: null,
+        liftedAt: null,
+        liftReason: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      this.db.hostParticipantRestrictions.push(rec);
+      this.audit(hostId, user.id, 'restriction.created', this.nameOf(input.userId), input.restrictionType, rec.id);
+      this.commit();
+
+      const canSeeEmail = membership.role === 'owner' || can(membership, holderId, 'finance.view');
+      return this.toHostRestrictionView(rec, true, canSeeEmail, nowMs);
+    });
+  }
+
+  async liftHostRestriction(
+    hostId: ID,
+    restrictionId: ID,
+    liftReason?: string,
+  ): Promise<HostParticipantRestrictionView> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const { user, host, membership } = this.authorise(hostId, 'restrictions.manage');
+      const holderId = this.paymentSettingsHolder(host);
+      const rec = this.db.hostParticipantRestrictions.find((r) => r.id === restrictionId && r.hostId === hostId);
+      if (!rec) throw new ApiError('not_found', "We couldn't find that restriction.");
+      const nowMs = this.clock().getTime();
+      if (this.effectiveRestrictionStatus(rec, nowMs) !== 'active') {
+        throw new ApiError('conflict', 'Only active restrictions can be lifted.');
+      }
+      const trimmedReason = liftReason?.trim() || null;
+      if (trimmedReason && trimmedReason.length > 500) {
+        throw new ApiError('validation', 'Keep the lift reason under 500 characters.');
+      }
+
+      const nowIso = this.nowIso();
+      rec.status = 'lifted';
+      rec.liftedAt = nowIso;
+      rec.liftedByUserId = user.id;
+      rec.liftReason = trimmedReason;
+      rec.updatedAt = nowIso;
+      this.audit(
+        hostId,
+        user.id,
+        'restriction.lifted',
+        this.nameOf(rec.userId),
+        trimmedReason ?? rec.restrictionType,
+        rec.id,
+      );
+      this.commit();
+
+      const canSeeEmail = membership.role === 'owner' || can(membership, holderId, 'finance.view');
+      return this.toHostRestrictionView(rec, true, canSeeEmail, nowMs);
+    });
+  }
+
+  /**
+   * Lists dormant draft policies stored under `policies.manage`.
+   * Matches SQL `guard_unapproved_no_show_policy`: policies remain inactive drafts until PO sign-off.
+   */
+  async listHostNoShowPolicies(hostId: ID): Promise<HostNoShowPolicyView[]> {
+    await this.network();
+    this.syncFromStore();
+    this.authorise(hostId, 'policies.manage');
+    return this.db.hostNoShowPolicies
+      .filter((p) => p.hostId === hostId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((p) => ({ ...p }));
+  }
+
+  async createDraftNoShowPolicy(
+    hostId: ID,
+    input: CreateDraftNoShowPolicyInput,
+  ): Promise<HostNoShowPolicyView> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const { user } = this.authorise(hostId, 'policies.manage');
+      if (input.attemptActivation) {
+        throw new ApiError(
+          'forbidden',
+          'Automated no-show policies are awaiting Product Owner approval and cannot be activated.',
+        );
+      }
+      const notes = (input.notes ?? '').trim();
+      const nowIso = this.nowIso();
+      const policy: HostNoShowPolicy = {
+        id: uid('pol'),
+        hostId,
+        policyName: input.policyName?.trim() || `${input.appliesTo} (${input.penaltyType})`,
+        appliesTo: input.appliesTo,
+        penaltyType: input.penaltyType,
+        noShowStrikeThreshold: input.noShowStrikeThreshold ?? null,
+        rollingWindowDays: input.rollingWindowDays ?? null,
+        restrictionDurationDays: input.restrictionDurationDays ?? null,
+        approvalStatus: 'draft',
+        approvedByPoAt: null,
+        isActive: false,
+        notes,
+        createdByUserId: user.id,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      this.db.hostNoShowPolicies.push(policy);
+      this.audit(hostId, user.id, 'policy.draft_saved', input.appliesTo, input.penaltyType, policy.id);
+      this.commit();
+      return { ...policy };
+    });
+  }
+
+  private toHostClassPassView(pass: ParticipantClassPass, canSeeEmail: boolean): HostClassPassView {
+    const participant = this.db.users.find((u) => u.id === pass.userId);
+    const recentLedger = this.db.classCreditLedgerEntries
+      .filter((l) => l.classPassId === pass.id && l.hostId === pass.hostId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 8)
+      .map((l) => ({ ...l }));
+    return {
+      id: pass.id,
+      userId: pass.userId,
+      participantName: this.nameOf(pass.userId),
+      participantEmail: canSeeEmail ? (participant?.email ?? null) : null,
+      passTitle: pass.passTitleSnapshot,
+      status: pass.status,
+      creditsGranted: pass.creditsGranted,
+      creditsRemaining: pass.creditsRemainingCached,
+      expiresAt: pass.expiresAt,
+      purchasedAt: pass.purchasedAt,
+      recentLedger,
+    };
+  }
+
+  async listHostClassPasses(hostId: ID): Promise<HostClassPassView[]> {
+    await this.network();
+    this.syncFromStore();
+    const { host, membership } = this.authoriseAny(hostId, ['passes.manage', 'bookings.view']);
+    const holderId = this.paymentSettingsHolder(host);
+    const canSeeEmail = membership.role === 'owner' || can(membership, holderId, 'finance.view');
+    return this.db.participantClassPasses
+      .filter((p) => p.hostId === hostId)
+      .sort((a, b) => b.purchasedAt.localeCompare(a.purchasedAt))
+      .map((p) => this.toHostClassPassView(p, canSeeEmail));
+  }
+
+  /**
+   * Adjusts class pass credits matching SQL `public.adjust_class_credits` RPC rules:
+   * - Requires 'passes.manage'
+   * - Integer non-zero delta, next balance within [0, creditsGranted], immutable manual_adjustment ledger entry
+   * - Never invents class pass pricing or automatic refunds.
+   */
+  async adjustHostClassPassCredits(
+    hostId: ID,
+    passId: ID,
+    input: AdjustClassPassCreditsInput,
+  ): Promise<HostClassPassView> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const { user, host, membership } = this.authorise(hostId, 'passes.manage');
+      const holderId = this.paymentSettingsHolder(host);
+      const pass = this.db.participantClassPasses.find((p) => p.id === passId && p.hostId === hostId);
+      if (!pass) throw new ApiError('not_found', "We couldn't find that class pass.");
+      if (pass.status === 'refunded' || pass.status === 'voided' || pass.status === 'pending_payment') {
+        throw new ApiError('conflict', `Cannot adjust credits on a pass in ${pass.status} state.`);
+      }
+
+      const idempKey = input.idempotencyKey?.trim() || null;
+      if (idempKey && this.db.classCreditLedgerEntries.some((l) => l.idempotencyKey === idempKey)) {
+        const canSeeEmail = membership.role === 'owner' || can(membership, holderId, 'finance.view');
+        return this.toHostClassPassView(pass, canSeeEmail);
+      }
+
+      const errors = new FieldErrors();
+      if (!Number.isInteger(input.creditsDelta) || input.creditsDelta === 0) {
+        errors.add('creditsDelta', 'Enter a non-zero whole number credit adjustment (+ or -).');
+      }
+      const reason = (input.reason ?? '').trim();
+      if (reason.length < 2) {
+        errors.add('reason', 'Enter a brief reason for this credit adjustment.');
+      } else if (reason.length > 300) {
+        errors.add('reason', 'Keep the reason under 300 characters.');
+      }
+      errors.throwIfAny();
+
+      const nextBalance = pass.creditsRemainingCached + input.creditsDelta;
+      if (nextBalance < 0 || nextBalance > pass.creditsGranted) {
+        throw new ApiError(
+          'conflict',
+          `Resulting credit balance (${nextBalance}) must stay between 0 and ${pass.creditsGranted}.`,
+        );
+      }
+
+      const holdBlocked = this.db.passRefundHolds.some(
+        (h) =>
+          h.classPassId === pass.id &&
+          (h.status === 'requested' || h.status === 'pending_provider') &&
+          h.creditsClawbackRequested !== null &&
+          nextBalance < h.creditsClawbackRequested,
+      );
+      if (holdBlocked) {
+        throw new ApiError('conflict', 'Adjustment conflicts with an active pass refund credit hold.');
+      }
+
+      const nowMs = this.clock().getTime();
+      const nowIso = this.nowIso();
+      let nextStatus: ClassPassStatus = pass.status;
+      if (nextBalance === 0 && pass.status === 'active') nextStatus = 'exhausted';
+      else if (nextBalance > 0 && pass.status === 'exhausted' && (!pass.expiresAt || Date.parse(pass.expiresAt) > nowMs)) {
+        nextStatus = 'active';
+      }
+
+      pass.creditsRemainingCached = nextBalance;
+      pass.status = nextStatus;
+      pass.updatedAt = nowIso;
+
+      const ledgerId = uid('led');
+      const ledger: ClassCreditLedgerEntry = {
+        id: ledgerId,
+        classPassId: pass.id,
+        hostId,
+        userId: pass.userId,
+        entryType: 'manual_adjustment',
+        creditsDelta: input.creditsDelta,
+        balanceAfter: nextBalance,
+        bookingItemId: null,
+        actorUserId: user.id,
+        idempotencyKey: idempKey ?? `adj_${ledgerId}`,
+        reason,
+        createdAt: nowIso,
+      };
+      this.db.classCreditLedgerEntries.push(ledger);
+      this.audit(
+        hostId,
+        user.id,
+        'pass.credits_adjusted',
+        `${this.nameOf(pass.userId)} (${pass.passTitleSnapshot})`,
+        `${input.creditsDelta > 0 ? `+${input.creditsDelta}` : input.creditsDelta} credits (${nextBalance}/${pass.creditsGranted})`,
+        pass.id,
+      );
+      this.emitNotification({
+        recipientUserId: pass.userId,
+        hostId,
+        category: 'pass_credit',
+        title: `Class Pass updated: ${pass.passTitleSnapshot}`,
+        body: `Your credit balance changed by ${input.creditsDelta > 0 ? `+${input.creditsDelta}` : input.creditsDelta} (${nextBalance} remaining).`,
+        actionPath: '/home',
+        relatedEntityType: 'participant_class_pass',
+        relatedEntityId: pass.id,
+        dedupKey: `pass_adj_${ledgerId}`,
+      });
+      this.commit();
+
+      const canSeeEmail = membership.role === 'owner' || can(membership, holderId, 'finance.view');
+      return this.toHostClassPassView(pass, canSeeEmail);
+    });
+  }
+
+  /**
+   * Computes non-financial operational reporting strictly from persisted host data.
+   * Gated by `reports.view`. Exposes ZERO dollar amounts, fee totals, or attendee emails.
+   */
+  async getHostOperationalReport(hostId: ID): Promise<HostOperationalReportView> {
+    await this.network();
+    this.syncFromStore();
+    this.authorise(hostId, 'reports.view');
+
+    const hostBookings = this.db.bookings.filter((b) => b.hostId === hostId);
+    const itemsByBooking = new Map<ID, BookingItemRecord[]>();
+    for (const bi of this.db.bookingItems) {
+      const list = itemsByBooking.get(bi.bookingId);
+      if (list) list.push(bi);
+      else itemsByBooking.set(bi.bookingId, [bi]);
+    }
+
+    const bookingStatusCounts: Record<BookingStatus, number> = {
+      pending_payment: 0,
+      awaiting_manual_confirmation: 0,
+      confirmed: 0,
+      cancelled: 0,
+      expired: 0,
+    };
+    const paymentStatusCounts: Record<BookingPaymentStatus, number> = {
+      not_required: 0,
+      pending: 0,
+      awaiting_manual_confirmation: 0,
+      succeeded: 0,
+      failed: 0,
+      expired: 0,
+      cancelled: 0,
+    };
+    const attendanceCounts: Record<AttendanceStatus, number> = {
+      not_applicable: 0,
+      unrecorded: 0,
+      checked_in: 0,
+      no_show: 0,
+      excused: 0,
+    };
+
+    const distinctParticipants = new Set<ID>();
+    let eventBookingsCount = 0;
+    let classBookingsCount = 0;
+    let attendanceTrackableConfirmedCount = 0;
+    let checkedInHeadcountTotal = 0;
+
+    for (const b of hostBookings) {
+      distinctParticipants.add(b.userId);
+      if (b.targetKind === 'event') eventBookingsCount += 1;
+      else classBookingsCount += 1;
+
+      bookingStatusCounts[b.status] += 1;
+      paymentStatusCounts[b.paymentStatus] += 1;
+
+      const mode = this.resolveBookingAttendanceMode(b);
+      const effAtt = this.effectiveBookingAttendanceStatus(b);
+      attendanceCounts[effAtt] += 1;
+      if (b.status === 'confirmed' && mode === 'optional') {
+        attendanceTrackableConfirmedCount += 1;
+        if (effAtt === 'checked_in') {
+          checkedInHeadcountTotal += b.checkedInCount ?? 0;
+        }
+      }
+    }
+
+    const hostEvents = this.db.events.filter((e) => e.hostId === hostId);
+    const hostSeries = this.db.classSeries.filter((s) => s.hostId === hostId);
+    const seriesById = new Map(hostSeries.map((s) => [s.id, s]));
+    const hostSessions = this.db.classSessions.filter((cs) => cs.hostId === hostId);
+
+    const activities: OperationalActivitySummary[] = [];
+    let finiteCapacityActivityCount = 0;
+    let unlimitedCapacityActivityCount = 0;
+    let finiteCapacityTotal = 0;
+    let finiteSpotsBooked = 0;
+    let attendanceEnabledActivitiesCount = 0;
+
+    const summarizeGroup = (
+      sourceKind: 'event' | 'class_session',
+      sourceId: ID,
+      parentSeriesId: ID | null,
+      title: string,
+      startsAt: string,
+      timezone: string,
+      status: string,
+      capacity: number | null,
+      mode: AttendanceTrackingMode,
+      matchingBookings: BookingRecord[],
+    ) => {
+      if (mode === 'optional' && status !== 'cancelled') {
+        attendanceEnabledActivitiesCount += 1;
+      }
+      let spotsBooked = 0;
+      let confirmedBookings = 0;
+      let pendingBookings = 0;
+      let cancelledOrExpiredBookings = 0;
+      let checkedInBookings = 0;
+      let checkedInHeadcount = 0;
+      let noShowBookings = 0;
+      let excusedBookings = 0;
+      let unrecordedBookings = 0;
+
+      for (const b of matchingBookings) {
+        const qty = (itemsByBooking.get(b.id) ?? []).reduce((s, bi) => s + bi.quantity, 0);
+        if (ACTIVE_BOOKING_STATUSES.has(b.status)) {
+          spotsBooked += qty;
+        }
+        if (b.status === 'confirmed') confirmedBookings += 1;
+        else if (b.status === 'pending_payment' || b.status === 'awaiting_manual_confirmation') pendingBookings += 1;
+        else cancelledOrExpiredBookings += 1;
+
+        if (b.status === 'confirmed' && mode === 'optional') {
+          const effAtt = this.effectiveBookingAttendanceStatus(b);
+          if (effAtt === 'checked_in') {
+            checkedInBookings += 1;
+            checkedInHeadcount += b.checkedInCount ?? 0;
+          } else if (effAtt === 'no_show') noShowBookings += 1;
+          else if (effAtt === 'excused') excusedBookings += 1;
+          else if (effAtt === 'unrecorded') unrecordedBookings += 1;
+        }
+      }
+
+      if (status !== 'cancelled' && status !== 'draft') {
+        if (capacity !== null && capacity > 0) {
+          finiteCapacityActivityCount += 1;
+          finiteCapacityTotal += capacity;
+          finiteSpotsBooked += spotsBooked;
+        } else {
+          unlimitedCapacityActivityCount += 1;
+        }
+      }
+
+      const utilisationPct =
+        status !== 'cancelled' && capacity !== null && capacity > 0
+          ? Math.min(100, Math.round((spotsBooked / capacity) * 100))
+          : null;
+
+      activities.push({
+        sourceKind,
+        sourceId,
+        parentSeriesId,
+        title,
+        startsAt,
+        timezone,
+        status,
+        capacity,
+        spotsBooked,
+        utilisationPct,
+        confirmedBookings,
+        pendingBookings,
+        cancelledOrExpiredBookings,
+        attendanceTrackingMode: mode,
+        checkedInBookings,
+        checkedInHeadcount,
+        noShowBookings,
+        excusedBookings,
+        unrecordedBookings,
+      });
+    };
+
+    for (const ev of hostEvents) {
+      summarizeGroup(
+        'event',
+        ev.id,
+        null,
+        ev.title,
+        ev.startsAt,
+        ev.timezone,
+        ev.status,
+        ev.overallCapacity,
+        ev.attendanceTrackingMode ?? 'optional',
+        hostBookings.filter((b) => b.eventId === ev.id),
+      );
+    }
+
+    for (const cs of hostSessions) {
+      const series = seriesById.get(cs.classSeriesId);
+      if (!series) continue;
+      summarizeGroup(
+        'class_session',
+        cs.id,
+        series.id,
+        series.title,
+        cs.startsAt,
+        series.timezone,
+        cs.status,
+        cs.effectiveCapacity,
+        series.attendanceTrackingMode ?? 'optional',
+        hostBookings.filter((b) => b.classSessionId === cs.id),
+      );
+    }
+
+    activities.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+
+    const nowMs = this.clock().getTime();
+    const activeRestrictionsCount = this.db.hostParticipantRestrictions.filter(
+      (r) => r.hostId === hostId && this.isRestrictionCurrentlyEnforced(r, nowMs),
+    ).length;
+
+    const capacityUtilisationPct =
+      finiteCapacityTotal > 0 ? Math.min(100, Math.round((finiteSpotsBooked / finiteCapacityTotal) * 100)) : null;
+
+    return {
+      totalBookings: hostBookings.length,
+      eventBookingsCount,
+      classBookingsCount,
+      distinctParticipantsCount: distinctParticipants.size,
+      finiteCapacityActivityCount,
+      unlimitedCapacityActivityCount,
+      finiteCapacityTotal,
+      finiteSpotsBooked,
+      capacityUtilisationPct,
+      bookingStatusCounts,
+      paymentStatusCounts,
+      attendanceEnabledActivitiesCount,
+      attendanceTrackableConfirmedCount,
+      attendanceCounts,
+      checkedInHeadcountTotal,
+      activeRestrictionsCount,
+      activities,
+    };
+  }
+
+  // ─── In-App Notifications (User-Scoped, Deduplicated) ───────────────────────
+
+  async listMyNotifications(): Promise<NotificationView[]> {
+    await this.network();
+    this.syncFromStore();
+    const user = this.requireUser();
+    return this.db.notifications
+      .filter((n) => n.recipientUserId === user.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((n) => ({ ...n }));
+  }
+
+  async markNotificationRead(notificationId: ID): Promise<void> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const user = this.requireUser();
+      const ntf = this.db.notifications.find((n) => n.id === notificationId && n.recipientUserId === user.id);
+      if (!ntf) throw new ApiError('not_found', "We couldn't find that notification.");
+      if (ntf.readAt) return;
+      ntf.readAt = this.nowIso();
+      this.commit();
+    });
+  }
+
+  async markAllNotificationsRead(): Promise<void> {
+    await this.network();
+    return this.withStorageLock(() => {
+      this.syncFromStore();
+      const user = this.requireUser();
+      const nowIso = this.nowIso();
+      let changed = false;
+      for (const n of this.db.notifications) {
+        if (n.recipientUserId === user.id && !n.readAt) {
+          n.readAt = nowIso;
+          changed = true;
+        }
+      }
+      if (changed) this.commit();
+    });
   }
 
   // ─── Demo utilities ────────────────────────────────────────────────────────

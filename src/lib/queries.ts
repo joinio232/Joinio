@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { useOutletContext } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
-import { api, type CategoryScope, type DiscoveryFilters, type Workspace } from './backend';
+import { api, type CategoryScope, type DiscoveryFilters, type HostBookingsFilter, type Workspace } from './backend';
 
 export function useMyHosts() {
   const { user } = useAuth();
@@ -209,6 +209,65 @@ export function useHostDiscountCodes(hostId: string, enabled: boolean) {
     queryKey: ['host-discount-codes', hostId],
     queryFn: () => api.listHostDiscountCodes(hostId),
     enabled: !!hostId && enabled,
+  });
+}
+
+// ─── Module 5 Host Operations & Notifications ─────────────────────────────────
+
+export function useHostBookings(hostId: string, filters: HostBookingsFilter, enabled: boolean) {
+  return useQuery({
+    queryKey: ['host-bookings', hostId, filters],
+    queryFn: () => api.listHostBookings(hostId, filters),
+    enabled: !!hostId && enabled,
+  });
+}
+
+export function useHostKnownParticipants(hostId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['host-known-participants', hostId],
+    queryFn: () => api.listHostKnownParticipants(hostId),
+    enabled: !!hostId && enabled,
+  });
+}
+
+export function useHostRestrictions(hostId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['host-restrictions', hostId],
+    queryFn: () => api.listHostRestrictions(hostId),
+    enabled: !!hostId && enabled,
+  });
+}
+
+export function useHostNoShowPolicies(hostId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['host-no-show-policies', hostId],
+    queryFn: () => api.listHostNoShowPolicies(hostId),
+    enabled: !!hostId && enabled,
+  });
+}
+
+export function useHostClassPasses(hostId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['host-class-passes', hostId],
+    queryFn: () => api.listHostClassPasses(hostId),
+    enabled: !!hostId && enabled,
+  });
+}
+
+export function useHostOperationalReport(hostId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['host-operational-report', hostId],
+    queryFn: () => api.getHostOperationalReport(hostId),
+    enabled: !!hostId && enabled,
+  });
+}
+
+export function useMyNotifications() {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['my-notifications', user?.id],
+    queryFn: () => api.listMyNotifications(),
+    enabled: !!user,
   });
 }
 

@@ -25,7 +25,7 @@ import type {
   UserRecord,
 } from './types';
 
-export const DB_VERSION = 10;
+export const DB_VERSION = 11;
 export const DEMO_PASSWORD = 'joinio-demo';
 
 /**
@@ -283,6 +283,7 @@ export function createSeed(now: Date): Database {
     passRefundHolds: [],
     classCreditLedgerEntries,
     hostParticipantRestrictions: [],
+    hostNoShowPolicies: [],
     hostPaymentAccounts,
     eventPlatformFeeRules,
     discountCodes,
@@ -293,6 +294,7 @@ export function createSeed(now: Date): Database {
     refunds: [],
     offlinePlatformFeeRecords: [],
     stripeWebhookEvents: [],
+    notifications: [],
   };
 }
 
@@ -646,6 +648,7 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       overallCapacity: null,
       totalAllocated: 0,
       status: 'published',
+      attendanceTrackingMode: 'optional',
       cancellationReason: null,
       cancelledAt: null,
       createdBy: 'usr_tom',
@@ -669,6 +672,7 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       overallCapacity: 100,
       totalAllocated: 0,
       status: 'published',
+      attendanceTrackingMode: 'optional',
       acceptsStripe: false,
       acceptsManualPayment: true,
       cancellationReason: null,
@@ -694,6 +698,7 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       overallCapacity: 40,
       totalAllocated: 0,
       status: 'draft',
+      attendanceTrackingMode: 'optional',
       cancellationReason: null,
       cancelledAt: null,
       createdBy: 'usr_tom',
@@ -717,6 +722,7 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       overallCapacity: 50,
       totalAllocated: 0,
       status: 'cancelled',
+      attendanceTrackingMode: 'optional',
       cancellationReason: 'Track lighting maintenance',
       cancelledAt: ago(5),
       createdBy: 'usr_tom',
@@ -740,6 +746,7 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       overallCapacity: 12,
       totalAllocated: 0,
       status: 'published',
+      attendanceTrackingMode: 'optional',
       acceptsStripe: true,
       acceptsManualPayment: true,
       cancellationReason: null,
@@ -765,6 +772,7 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       overallCapacity: 60,
       totalAllocated: 0,
       status: 'draft',
+      attendanceTrackingMode: 'optional',
       cancellationReason: null,
       cancelledAt: null,
       createdBy: 'usr_ines',
@@ -843,6 +851,7 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       cancellationPolicySummary:
         'Cancel at least 12 hours before class. Late cancellations forfeit 1 class credit; timely cancellations require host review before any credit return or refund.',
       status: 'active',
+      attendanceTrackingMode: 'optional',
       createdBy: 'usr_maya',
       createdAt,
       updatedAt: createdAt,
@@ -876,6 +885,7 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       lateCancelForfeitsCredit: false,
       cancellationPolicySummary: '',
       status: 'active',
+      attendanceTrackingMode: 'optional',
       createdBy: 'usr_maya',
       createdAt,
       updatedAt: createdAt,
@@ -909,6 +919,7 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       lateCancelForfeitsCredit: false,
       cancellationPolicySummary: '',
       status: 'paused',
+      attendanceTrackingMode: 'optional',
       createdBy: 'usr_maya',
       createdAt,
       updatedAt: ago(3),
@@ -942,6 +953,7 @@ function seedModule2Activities(now: Date, ago: (days: number, hours?: number) =>
       lateCancelForfeitsCredit: false,
       cancellationPolicySummary: '',
       status: 'active',
+      attendanceTrackingMode: 'optional',
       createdBy: 'usr_ines',
       createdAt,
       updatedAt: createdAt,

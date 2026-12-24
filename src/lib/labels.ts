@@ -1,6 +1,8 @@
 import type { HostAction } from './backend/permissions';
 import type {
   ActivityFocus,
+  AttendanceStatus,
+  AttendanceTrackingMode,
   BookingPaymentStatus,
   BookingStatus,
   ClassSeriesStatus,
@@ -10,12 +12,15 @@ import type {
   HostRole,
   HostType,
   InvitableRole,
+  NotificationCategory,
   OfflineFeeStatus,
   PaymentMethod,
   PaymentStatus,
   RecurrenceFrequency,
   RefundReason,
   RefundStatus,
+  RestrictionStatus,
+  RestrictionType,
 } from './backend/types';
 
 export const ROLE_LABELS: Record<HostRole, string> = {
@@ -91,9 +96,16 @@ export const PERMISSION_LABELS: Record<HostAction, { label: string; detail: stri
   'tickets.manage': { label: 'Configure event tickets', detail: 'Create and edit ticket tiers, prices and tier capacity.' },
   'classes.manage': { label: 'Manage classes & recurring series', detail: 'Create class offerings, define weekday schedules and pause or resume classes.' },
   'schedule.manage': { label: 'Manage individual sessions', detail: 'Generate, edit and cancel scheduled class sessions.' },
+  'bookings.view': { label: 'View participant bookings', detail: 'See Event and Class participant rosters and booking details.' },
+  'bookings.manage': { label: 'Manage bookings', detail: 'Prepared for host-side booking actions once cancellation policies are approved.' },
+  'attendance.record': { label: 'Record optional attendance', detail: 'Mark confirmed bookings as checked in, no-show, excused or unrecorded where enabled.' },
+  'passes.manage': { label: 'Manage class pass credits', detail: 'View participant passes at this host and record audited manual credit adjustments.' },
+  'policies.manage': { label: 'Draft no-show policies', detail: 'Save draft host no-show policies; activation stays disabled pending PO sign-off.' },
+  'restrictions.manage': { label: 'Manage participant restrictions', detail: 'Create and lift manual host-scoped booking or cash/PayID restrictions.' },
   'payments.manual_confirm': { label: 'Confirm Cash & PayID payments', detail: 'Mark awaiting Cash or PayID bookings as paid and record manual payment notes.' },
   'refunds.manage': { label: 'Manage refunds', detail: 'Submit Stripe refund requests and record manual Cash or PayID refunds.' },
   'discounts.manage': { label: 'Manage discount codes', detail: 'Create and pause Host-funded promo codes scoped to this host.' },
+  'reports.view': { label: 'View operational reports', detail: 'See booking summaries, capacity utilisation and attendance breakdowns without financial PII.' },
   'finance.view': { label: 'View payments & fee ledger', detail: 'Read Host payment records, refunds, accrued offline fees and financial summaries.' },
   'payments.settings': { label: 'Manage Stripe payment settings', detail: 'Only one person per host can hold this.' },
 };
@@ -189,4 +201,66 @@ export const OFFLINE_FEE_STATUS_LABELS: Record<OfflineFeeStatus, string> = {
   settled: 'Settled',
   waived: 'Waived',
   voided_refund: 'Voided (refund)',
+};
+
+export const ATTENDANCE_MODE_LABELS: Record<AttendanceTrackingMode, { label: string; description: string }> = {
+  disabled: {
+    label: 'Disabled (attendance not tracked)',
+    description: 'Confirmed bookings remain not applicable; no check-in or no-show marking appears on the roster.',
+  },
+  optional: {
+    label: 'Optional tracking enabled',
+    description: 'Authorised members can mark check-in, no-show, or excused. Unrecorded stays distinct from no-show.',
+  },
+};
+
+export const ATTENDANCE_STATUS_LABELS: Record<AttendanceStatus, string> = {
+  not_applicable: 'Not applicable',
+  unrecorded: 'Unrecorded',
+  checked_in: 'Attended',
+  no_show: 'No-show',
+  excused: 'Excused',
+};
+
+export const RESTRICTION_TYPE_LABELS: Record<RestrictionType, { label: string; description: string }> = {
+  booking_blocked: {
+    label: 'Booking blocked',
+    description: 'Blocks new event and class bookings with this host while active.',
+  },
+  manual_payment_blocked: {
+    label: 'Cash / PayID blocked',
+    description: 'Blocks manual offline payment methods (Cash and PayID) for bookings with this host.',
+  },
+  prepayment_required: {
+    label: 'Prepayment required',
+    description: 'Requires upfront Stripe or eligible Class Pass settlement for this host.',
+  },
+};
+
+export const RESTRICTION_STATUS_LABELS: Record<RestrictionStatus, string> = {
+  active: 'Active',
+  lifted: 'Lifted',
+  expired: 'Expired',
+};
+
+export const NOTIFICATION_CATEGORY_LABELS: Record<NotificationCategory, string> = {
+  team_invite: 'Team invitation',
+  booking: 'Booking',
+  payment: 'Payment',
+  schedule_change: 'Schedule change',
+  pass_credit: 'Class Pass credit',
+  restriction: 'Account restriction',
+  system: 'System',
+};
+
+export const CREDIT_LEDGER_ENTRY_LABELS: Record<import('./backend/types').CreditLedgerEntryType, string> = {
+  grant_purchase: 'Credits granted',
+  redeem_booking: 'Redeemed for booking',
+  restore_cancellation: 'Restored on cancellation',
+  restore_host_cancelled: 'Restored (host cancelled)',
+  forfeit_late_cancel: 'Forfeited (late cancel)',
+  forfeit_no_show: 'Forfeited (no-show)',
+  expire: 'Expired',
+  refund_clawback: 'Refund clawback',
+  manual_adjustment: 'Manual adjustment',
 };

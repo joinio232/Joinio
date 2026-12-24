@@ -90,9 +90,23 @@ export type CreditLedgerEntryType =
   | 'manual_adjustment';
 export type ClassSettlementMethod = 'free' | 'drop_in' | 'class_credit';
 export type CancellationCreditOutcome = 'none' | 'forfeited_late_cancel' | 'held_no_auto_restore';
+export type AttendanceTrackingMode = 'disabled' | 'optional';
+export type AttendanceStatus = 'not_applicable' | 'unrecorded' | 'checked_in' | 'no_show' | 'excused';
 export type RestrictionType = 'booking_blocked' | 'manual_payment_blocked' | 'prepayment_required';
-export type RestrictionSourceReason = 'manual' | 'no_show_policy' | 'late_cancellation';
+export type RestrictionSourceReason = 'manual' | 'manual_host_action' | 'no_show_policy' | 'late_cancellation';
 export type RestrictionStatus = 'active' | 'lifted' | 'expired';
+export type PolicyAppliesTo = 'classes' | 'events' | 'both';
+export type NoShowPenaltyType = 'warning' | 'credit_forfeit' | 'temporary_booking_restriction' | 'require_prepayment';
+export type PolicyApprovalStatus = 'draft' | 'pending_review' | 'approved' | 'rejected' | 'archived';
+export type NotificationCategory =
+  | 'team_invite'
+  | 'booking'
+  | 'payment'
+  | 'schedule_change'
+  | 'pass_credit'
+  | 'restriction'
+  | 'system';
+export type NotificationChannel = 'in_app' | 'email';
 export type DiscoveryItemKind = 'event' | 'class' | 'external';
 export type StripeOnboardingStatus = 'not_connected' | 'pending' | 'restricted' | 'enabled' | 'disconnected';
 export type PayIdIdentifierType = 'email' | 'phone' | 'abn';
@@ -226,6 +240,7 @@ export interface EventRecord {
   overallCapacity: number | null;
   totalAllocated: number;
   status: EventStatus;
+  attendanceTrackingMode?: AttendanceTrackingMode;
   acceptsStripe?: boolean;
   acceptsManualPayment?: boolean;
   cancellationReason: string | null;
@@ -294,6 +309,7 @@ export interface ClassSeries {
   lateCancelForfeitsCredit: boolean;
   cancellationPolicySummary: string;
   status: ClassSeriesStatus;
+  attendanceTrackingMode?: AttendanceTrackingMode;
   createdBy: ID;
   createdAt: ISODate;
   updatedAt: ISODate;
@@ -375,7 +391,12 @@ export type AuditAction =
   | 'refund.recorded'
   | 'refund.oversell_auto_requested'
   | 'discount.upserted'
-  | 'discount.status_changed';
+  | 'discount.status_changed'
+  | 'attendance.recorded'
+  | 'restriction.created'
+  | 'restriction.lifted'
+  | 'pass.credits_adjusted'
+  | 'policy.draft_saved';
 
 export interface AuditEntry {
   id: ID;
@@ -507,10 +528,45 @@ export interface HostParticipantRestriction {
   /** Host-only note; must never be exposed to participants. */
   internalNote: string;
   createdByUserId: ID | null;
+  liftedByUserId?: ID | null;
   liftedAt: ISODate | null;
   liftReason: string | null;
   createdAt: ISODate;
   updatedAt: ISODate;
+}
+
+export interface HostNoShowPolicy {
+  id: ID;
+  hostId: ID;
+  policyName: string;
+  appliesTo: PolicyAppliesTo;
+  penaltyType: NoShowPenaltyType;
+  noShowStrikeThreshold: number | null;
+  rollingWindowDays: number | null;
+  restrictionDurationDays: number | null;
+  approvalStatus: PolicyApprovalStatus;
+  approvedByPoAt: ISODate | null;
+  isActive: boolean;
+  notes: string;
+  createdByUserId: ID;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface AppNotification {
+  id: ID;
+  recipientUserId: ID;
+  hostId: ID | null;
+  category: NotificationCategory;
+  channel: NotificationChannel;
+  title: string;
+  body: string;
+  actionPath: string | null;
+  relatedEntityType: string | null;
+  relatedEntityId: ID | null;
+  dedupKey: string | null;
+  readAt: ISODate | null;
+  createdAt: ISODate;
 }
 
 export interface HostPaymentAccount {
@@ -694,6 +750,10 @@ export interface BookingRecord {
   cancellationReason: string | null;
   /** Tracks whether class-pass credits were forfeited or held without auto-restore on cancellation. */
   cancellationCreditOutcome?: CancellationCreditOutcome;
+  attendanceStatus?: AttendanceStatus;
+  checkedInCount?: number;
+  attendanceRecordedAt?: ISODate | null;
+  attendanceRecordedBy?: ID | null;
   createdAt: ISODate;
   updatedAt: ISODate;
 }
@@ -747,6 +807,7 @@ export interface Database {
   passRefundHolds: PassRefundHold[];
   classCreditLedgerEntries: ClassCreditLedgerEntry[];
   hostParticipantRestrictions: HostParticipantRestriction[];
+  hostNoShowPolicies: HostNoShowPolicy[];
   hostPaymentAccounts: HostPaymentAccount[];
   eventPlatformFeeRules: EventPlatformFeeRule[];
   discountCodes: DiscountCode[];
@@ -757,6 +818,7 @@ export interface Database {
   refunds: RefundRecord[];
   offlinePlatformFeeRecords: OfflinePlatformFeeRecord[];
   stripeWebhookEvents: StripeWebhookEventRecord[];
+  notifications: AppNotification[];
 }
 
 // ─── View models returned to the UI ──────────────────────────────────────────
@@ -1217,6 +1279,9 @@ export interface BookingDetailView {
   feeDisclosure?: string;
   refundedCents?: number;
   refunds?: MyRefundSummary[];
+  attendanceStatus?: AttendanceStatus;
+  checkedInCount?: number;
+  attendanceRecordedAt?: ISODate | null;
   totalCents: number;
   currency: string;
   usesClassPass: boolean;
@@ -1386,3 +1451,152 @@ export interface ActivityView {
   status: 'scheduled' | 'cancelled';
   createdAt: ISODate;
 }
+
+// ─── Module 5: Host Bookings, Attendance, Restrictions, Passes, Reports & Notifications ───
+
+export interface HostBookingItemView {
+  id: ID;
+  itemKind: 'event_ticket' | 'class_spot';
+  label: string;
+  settlementMethod: ClassSettlementMethod | 'event_ticket';
+  pricingTier?: PricingTierSnapshot;
+  quantity: number;
+  creditCostSnapshot: number | null;
+  /** Null unless caller is Owner or holds finance.view. */
+  lineNetDueCents: number | null;
+  unitPriceCents: number | null;
+}
+
+export interface HostBookingView {
+  id: ID;
+  bookingReference: string;
+  targetKind: BookingTargetKind;
+  eventId: ID | null;
+  classSessionId: ID | null;
+  parentSeriesId: ID | null;
+  activityTitle: string;
+  startsAt: ISODate;
+  endsAt: ISODate;
+  timezone: string;
+  location: string;
+  participantUserId: ID;
+  participantName: string;
+  /** Null unless caller is Owner or holds finance.view (Decision F-2 privacy boundary). */
+  participantEmail: string | null;
+  /** Status fields kept strictly separate per requirements. */
+  status: BookingStatus;
+  paymentStatus: BookingPaymentStatus;
+  paymentMethod: PaymentMethod | null;
+  /** Financial amount masked (null) unless caller holds finance.view or Owner. */
+  totalCents: number | null;
+  currency: string;
+  totalQuantity: number;
+  usesClassPass: boolean;
+  creditsUsed: number;
+  attendanceTrackingMode: AttendanceTrackingMode;
+  attendanceStatus: AttendanceStatus;
+  checkedInCount: number;
+  attendanceRecordedAt: ISODate | null;
+  attendanceRecordedByName: string | null;
+  hasActiveRestriction: boolean;
+  itemsSummary: string;
+  items: HostBookingItemView[];
+  createdAt: ISODate;
+  cancelledAt: ISODate | null;
+  cancellationReason: string | null;
+}
+
+export interface HostKnownParticipantView {
+  userId: ID;
+  fullName: string;
+  /** Null unless caller is Owner or holds finance.view. */
+  email: string | null;
+  totalBookingsCount: number;
+  confirmedBookingsCount: number;
+  activePassCount: number;
+  lastActivityAt: ISODate | null;
+}
+
+export interface HostParticipantRestrictionView {
+  id: ID;
+  userId: ID;
+  participantName: string;
+  /** Null unless caller is Owner or holds finance.view. */
+  participantEmail: string | null;
+  restrictionType: RestrictionType;
+  sourceReason: RestrictionSourceReason;
+  status: RestrictionStatus;
+  isCurrentlyEnforced: boolean;
+  startsAt: ISODate;
+  endsAt: ISODate | null;
+  /** Host-entered internal note; null unless caller holds restrictions.manage. */
+  internalNote: string | null;
+  createdByName: string;
+  liftedByName: string | null;
+  liftedAt: ISODate | null;
+  liftReason: string | null;
+  createdAt: ISODate;
+}
+
+export type HostNoShowPolicyView = HostNoShowPolicy;
+
+export interface HostClassPassView {
+  id: ID;
+  userId: ID;
+  participantName: string;
+  /** Null unless caller is Owner or holds finance.view. */
+  participantEmail: string | null;
+  passTitle: string;
+  status: ClassPassStatus;
+  creditsGranted: number;
+  creditsRemaining: number;
+  expiresAt: ISODate | null;
+  purchasedAt: ISODate;
+  recentLedger: ClassCreditLedgerEntry[];
+}
+
+export interface OperationalActivitySummary {
+  sourceKind: 'event' | 'class_session';
+  sourceId: ID;
+  parentSeriesId: ID | null;
+  title: string;
+  startsAt: ISODate;
+  timezone: string;
+  status: string;
+  capacity: number | null;
+  spotsBooked: number;
+  utilisationPct: number | null;
+  confirmedBookings: number;
+  pendingBookings: number;
+  cancelledOrExpiredBookings: number;
+  attendanceTrackingMode: AttendanceTrackingMode;
+  checkedInBookings: number;
+  checkedInHeadcount: number;
+  noShowBookings: number;
+  excusedBookings: number;
+  unrecordedBookings: number;
+}
+
+export interface HostOperationalReportView {
+  totalBookings: number;
+  eventBookingsCount: number;
+  classBookingsCount: number;
+  distinctParticipantsCount: number;
+  /** Capacity utilisation computed strictly over upcoming/active finite-capacity items. */
+  finiteCapacityActivityCount: number;
+  unlimitedCapacityActivityCount: number;
+  finiteCapacityTotal: number;
+  finiteSpotsBooked: number;
+  capacityUtilisationPct: number | null;
+  bookingStatusCounts: Record<BookingStatus, number>;
+  paymentStatusCounts: Record<BookingPaymentStatus, number>;
+  /** Attendance metrics computed strictly over confirmed bookings whose parent enables optional tracking. */
+  attendanceEnabledActivitiesCount: number;
+  attendanceTrackableConfirmedCount: number;
+  attendanceCounts: Record<AttendanceStatus, number>;
+  checkedInHeadcountTotal: number;
+  activeRestrictionsCount: number;
+  activities: OperationalActivitySummary[];
+}
+
+export type NotificationView = AppNotification;
