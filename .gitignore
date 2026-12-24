@@ -6,3 +6,5 @@ coverage/
 *.log
 .env*
 !.env.example
+/Joinio_Module_3_Test_Report.pdf
+/Joinio_Module_4_Test_Report.pdf
