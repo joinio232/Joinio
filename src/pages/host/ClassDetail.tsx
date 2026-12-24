@@ -9,6 +9,7 @@ import { Button } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { Dialog } from '../../components/ui/Dialog';
 import { FormError, inputClasses, TextArea, TextField } from '../../components/ui/Field';
+import { Select } from '../../components/ui/Select';
 import { Skeleton } from '../../components/ui/Spinner';
 import { useToast } from '../../components/ui/Toast';
 import {
@@ -585,19 +586,14 @@ function ClassDetailBody({
                 <label htmlFor={categoryIdField} className="text-sm font-medium text-ink">
                   Category
                 </label>
-                <select
+                <Select
                   id={categoryIdField}
                   value={categoryId}
                   disabled={seriesReadOnly}
-                  onChange={(e) => setCategoryId(e.target.value)}
-                  className={cx(inputClasses, 'h-11')}
-                >
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
+                  invalid={!!fieldErrors.categoryId}
+                  onChange={setCategoryId}
+                  options={categories.map((cat) => ({ value: cat.id, label: cat.name }))}
+                />
                 {fieldErrors.categoryId && <p className="text-[13px] text-danger">{fieldErrors.categoryId}</p>}
               </div>
 
@@ -605,19 +601,14 @@ function ClassDetailBody({
                 <label htmlFor={tzIdField} className="text-sm font-medium text-ink">
                   Time zone
                 </label>
-                <select
+                <Select
                   id={tzIdField}
                   value={timezone}
                   disabled={seriesReadOnly}
-                  onChange={(e) => setTimezone(e.target.value)}
-                  className={cx(inputClasses, 'h-11')}
-                >
-                  {COMMON_TIMEZONES.map((tz) => (
-                    <option key={tz.value} value={tz.value}>
-                      {tz.label}
-                    </option>
-                  ))}
-                </select>
+                  invalid={!!fieldErrors.timezone}
+                  onChange={setTimezone}
+                  options={COMMON_TIMEZONES.map((tz) => ({ value: tz.value, label: tz.label }))}
+                />
                 {fieldErrors.timezone && <p className="text-[13px] text-danger">{fieldErrors.timezone}</p>}
               </div>
             </div>
@@ -771,19 +762,16 @@ function ClassDetailBody({
                     <label htmlFor={freqIdField} className="text-sm font-medium text-ink">
                       Cadence
                     </label>
-                    <select
+                    <Select
                       id={freqIdField}
                       value={frequency}
                       disabled={seriesReadOnly}
-                      onChange={(e) => setFrequency(e.target.value as RecurrenceFrequency)}
-                      className={cx(inputClasses, 'h-11')}
-                    >
-                      {RECURRENCE_FREQUENCIES.map((f) => (
-                        <option key={f} value={f}>
-                          {RECURRENCE_FREQUENCY_LABELS[f]}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => setFrequency(v as RecurrenceFrequency)}
+                      options={RECURRENCE_FREQUENCIES.map((f) => ({
+                        value: f,
+                        label: RECURRENCE_FREQUENCY_LABELS[f],
+                      }))}
+                    />
                   </div>
                   <TextField
                     label="Interval"
@@ -872,17 +860,17 @@ function ClassDetailBody({
                 <div className="mt-4 flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-paper/60 p-4">
                   <div className="flex flex-col gap-1">
                     <label className="text-xs font-medium text-ink-2">Weekday</label>
-                    <select
-                      value={newSlotDay}
-                      onChange={(e) => setNewSlotDay(Number(e.target.value))}
-                      className={cx(inputClasses, 'h-10 w-36')}
-                    >
-                      {WEEKDAY_FULL_LABELS.map((label, idx) => (
-                        <option key={label} value={idx}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
+                    <Select
+                      size="sm"
+                      ariaLabel="Weekday"
+                      value={String(newSlotDay)}
+                      onChange={(v) => setNewSlotDay(Number(v))}
+                      className="w-36"
+                      options={WEEKDAY_FULL_LABELS.map((label, idx) => ({
+                        value: String(idx),
+                        label,
+                      }))}
+                    />
                   </div>
                   <div className="flex flex-col gap-1">
                     <label className="text-xs font-medium text-ink-2">Local start ({series.timezone})</label>

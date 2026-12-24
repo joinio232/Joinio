@@ -12,7 +12,8 @@ import {
 import { Button } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { Dialog } from '../../components/ui/Dialog';
-import { FormError, inputClasses, TextArea, TextField } from '../../components/ui/Field';
+import { FormError, TextArea, TextField } from '../../components/ui/Field';
+import { Select } from '../../components/ui/Select';
 import { Skeleton } from '../../components/ui/Spinner';
 import { useToast } from '../../components/ui/Toast';
 import {
@@ -25,7 +26,6 @@ import {
   type RefundReason,
   type RefundView,
 } from '../../lib/backend';
-import { cx } from '../../lib/cx';
 import { PAYMENT_METHOD_LABELS, REFUND_REASON_LABELS } from '../../lib/labels';
 import { STRIPE_FEE_DISCLOSURE } from '../../lib/pricing';
 import {
@@ -207,16 +207,16 @@ function PaymentSettingsSection({ hostId, account }: { hostId: string; account: 
                     <label htmlFor="payid-type" className="text-sm font-medium text-ink">
                       PayID type
                     </label>
-                    <select
+                    <Select
                       id="payid-type"
                       value={payidType}
-                      onChange={(e) => setPayidType(e.target.value as PayIdIdentifierType)}
-                      className={cx(inputClasses, 'h-11')}
-                    >
-                      <option value="email">Email</option>
-                      <option value="phone">Phone</option>
-                      <option value="abn">ABN</option>
-                    </select>
+                      onChange={(v) => setPayidType(v as PayIdIdentifierType)}
+                      options={[
+                        { value: 'email', label: 'Email' },
+                        { value: 'phone', label: 'Phone' },
+                        { value: 'abn', label: 'ABN' },
+                      ]}
+                    />
                   </div>
                   <TextField
                     label="PayID identifier"
@@ -749,18 +749,15 @@ export default function Payments() {
               <label htmlFor="refund-reason" className="text-sm font-medium text-ink">
                 Reason
               </label>
-              <select
+              <Select
                 id="refund-reason"
                 value={refundReason}
-                onChange={(e) => setRefundReason(e.target.value as RefundReason)}
-                className={cx(inputClasses, 'h-11')}
-              >
-                {Object.entries(REFUND_REASON_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setRefundReason(v as RefundReason)}
+                options={Object.entries(REFUND_REASON_LABELS).map(([k, label]) => ({
+                  value: k,
+                  label,
+                }))}
+              />
             </div>
             <TextField
               label="Detail"

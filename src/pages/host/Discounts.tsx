@@ -6,7 +6,8 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { Dialog } from '../../components/ui/Dialog';
-import { FormError, inputClasses, TextField } from '../../components/ui/Field';
+import { FormError, TextField } from '../../components/ui/Field';
+import { Select } from '../../components/ui/Select';
 import { Skeleton } from '../../components/ui/Spinner';
 import { useToast } from '../../components/ui/Toast';
 import {
@@ -17,7 +18,6 @@ import {
   type DiscountType,
   type EventView,
 } from '../../lib/backend';
-import { cx } from '../../lib/cx';
 import { useHostDiscountCodes, useHostEvents, useRefreshAll, useWorkspace } from '../../lib/queries';
 import { formatMoneyCents } from '../../lib/timezone';
 
@@ -133,15 +133,15 @@ function DiscountDialog({
             <label htmlFor="disc-type" className="text-sm font-medium text-ink">
               Discount type
             </label>
-            <select
+            <Select
               id="disc-type"
               value={discountType}
-              onChange={(e) => setDiscountType(e.target.value as DiscountType)}
-              className={cx(inputClasses, 'h-11')}
-            >
-              <option value="percent">Percentage (%)</option>
-              <option value="fixed_amount">Fixed amount (AUD)</option>
-            </select>
+              onChange={(v) => setDiscountType(v as DiscountType)}
+              options={[
+                { value: 'percent', label: 'Percentage (%)' },
+                { value: 'fixed_amount', label: 'Fixed amount (AUD)' },
+              ]}
+            />
           </div>
           {discountType === 'percent' ? (
             <TextField
@@ -170,34 +170,29 @@ function DiscountDialog({
             <label htmlFor="disc-scope" className="text-sm font-medium text-ink">
               Applies to
             </label>
-            <select
+            <Select
               id="disc-scope"
               value={scopeType}
-              onChange={(e) => setScopeType(e.target.value as 'all_eligible' | 'events_only' | 'specific_event')}
-              className={cx(inputClasses, 'h-11')}
-            >
-              <option value="events_only">All your events</option>
-              <option value="all_eligible">All eligible activities</option>
-              <option value="specific_event">A specific event</option>
-            </select>
+              onChange={(v) => setScopeType(v as 'all_eligible' | 'events_only' | 'specific_event')}
+              options={[
+                { value: 'events_only', label: 'All your events' },
+                { value: 'all_eligible', label: 'All eligible activities' },
+                { value: 'specific_event', label: 'A specific event' },
+              ]}
+            />
           </div>
           {scopeType === 'specific_event' && (
             <div className="flex flex-col gap-1.5">
               <label htmlFor="disc-event" className="text-sm font-medium text-ink">
                 Event
               </label>
-              <select
+              <Select
                 id="disc-event"
                 value={targetEventId}
-                onChange={(e) => setTargetEventId(e.target.value)}
-                className={cx(inputClasses, 'h-11')}
-              >
-                {events.map((ev) => (
-                  <option key={ev.id} value={ev.id}>
-                    {ev.title}
-                  </option>
-                ))}
-              </select>
+                invalid={!!fieldErrors.targetEventId}
+                onChange={setTargetEventId}
+                options={events.map((ev) => ({ value: ev.id, label: ev.title }))}
+              />
               {fieldErrors.targetEventId && <p className="text-xs text-danger">{fieldErrors.targetEventId}</p>}
             </div>
           )}

@@ -8,7 +8,8 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { Dialog } from '../../components/ui/Dialog';
-import { FormError, inputClasses, TextArea, TextField } from '../../components/ui/Field';
+import { FormError, TextArea, TextField } from '../../components/ui/Field';
+import { Select } from '../../components/ui/Select';
 import { Skeleton } from '../../components/ui/Spinner';
 import { useToast } from '../../components/ui/Toast';
 import {
@@ -21,7 +22,6 @@ import {
   type EventView,
   type WorkspaceHost,
 } from '../../lib/backend';
-import { cx } from '../../lib/cx';
 import { EVENT_STATUS_LABELS } from '../../lib/labels';
 import { useCategories, useHostEvent, useRefreshAll, useWorkspace } from '../../lib/queries';
 import {
@@ -634,19 +634,14 @@ function EventEditorBody({
                 <label htmlFor={categorySelectId} className="text-sm font-medium text-ink">
                   Category
                 </label>
-                <select
+                <Select
                   id={categorySelectId}
                   value={categoryId}
                   disabled={readOnly}
-                  onChange={(e) => setCategoryId(e.target.value)}
-                  className={cx(inputClasses, 'h-11')}
-                >
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
+                  invalid={!!fieldErrors.categoryId}
+                  onChange={setCategoryId}
+                  options={categories.map((cat) => ({ value: cat.id, label: cat.name }))}
+                />
                 {fieldErrors.categoryId && <p className="text-[13px] text-danger">{fieldErrors.categoryId}</p>}
               </div>
 
@@ -700,20 +695,17 @@ function EventEditorBody({
                 <label htmlFor={timezoneSelectId} className="text-sm font-medium text-ink">
                   Time zone
                 </label>
-                <select
+                <Select
                   id={timezoneSelectId}
                   value={timezone}
                   disabled={readOnly}
-                  onChange={(e) => setTimezone(e.target.value)}
-                  className={cx(inputClasses, 'h-11')}
-                >
-                  {COMMON_TIMEZONES.map((tz) => (
-                    <option key={tz.value} value={tz.value}>
-                      {tz.label}
-                    </option>
-                  ))}
-                  {!COMMON_TIMEZONES.some((t) => t.value === timezone) && <option value={timezone}>{timezone}</option>}
-                </select>
+                  invalid={!!fieldErrors.timezone}
+                  onChange={setTimezone}
+                  options={[
+                    ...COMMON_TIMEZONES.map((tz) => ({ value: tz.value, label: tz.label })),
+                    ...(!COMMON_TIMEZONES.some((t) => t.value === timezone) ? [{ value: timezone, label: timezone }] : []),
+                  ]}
+                />
                 {fieldErrors.timezone && <p className="text-[13px] text-danger">{fieldErrors.timezone}</p>}
               </div>
 

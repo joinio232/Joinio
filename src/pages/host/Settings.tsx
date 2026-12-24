@@ -5,8 +5,9 @@ import { NoPermissionPanel } from '../../components/StateViews';
 import { HostMark } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
-import { FormError, inputClasses } from '../../components/ui/Field';
+import { FormError } from '../../components/ui/Field';
 import { RadioCard } from '../../components/ui/RadioCard';
+import { Select } from '../../components/ui/Select';
 import { useToast } from '../../components/ui/Toast';
 import { ACTIVITY_FOCUS, api, errorMessage, HOST_COLORS, HOST_TYPES, type ActivityFocus, type HostColor, type HostType, type WorkspaceHost } from '../../lib/backend';
 import { setColorPreview } from '../../lib/colorPreview';
@@ -163,21 +164,16 @@ function SettingsForm({ host }: { host: WorkspaceHost }) {
           <label htmlFor={tzId} className="mb-1.5 block text-sm font-medium text-ink">
             Default host time zone
           </label>
-          <select
+          <Select
             id={tzId}
             value={timezone}
-            onChange={(e) => setTimezone(e.target.value)}
-            className={cx(inputClasses, 'h-11 max-w-md')}
-          >
-            {COMMON_TIMEZONES.map((tz) => (
-              <option key={tz.value} value={tz.value}>
-                {tz.label}
-              </option>
-            ))}
-            {!COMMON_TIMEZONES.some((tz) => tz.value === timezone) && (
-              <option value={timezone}>{timezone}</option>
-            )}
-          </select>
+            onChange={setTimezone}
+            className="max-w-md"
+            options={[
+              ...COMMON_TIMEZONES.map((tz) => ({ value: tz.value, label: tz.label })),
+              ...(!COMMON_TIMEZONES.some((tz) => tz.value === timezone) ? [{ value: timezone, label: timezone }] : []),
+            ]}
+          />
         </div>
       </Card>
 

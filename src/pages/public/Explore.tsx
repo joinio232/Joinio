@@ -8,6 +8,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { inputClasses } from '../../components/ui/Field';
+import { Select } from '../../components/ui/Select';
 import { Skeleton } from '../../components/ui/Spinner';
 import type { DiscoveryItemKind, DiscoveryItemView } from '../../lib/backend';
 import { cx } from '../../lib/cx';
@@ -226,39 +227,31 @@ export default function Explore() {
               <label htmlFor="explore-city" className="text-xs font-semibold tracking-wide text-ink-3 uppercase">
                 City
               </label>
-              <select
+              <Select
                 id="explore-city"
                 value={city}
-                onChange={(e) => updateFilter({ city: e.target.value })}
-                className={cx(inputClasses, 'h-11')}
-              >
-                <option value="">All cities</option>
-                {cities.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => updateFilter({ city: val })}
+                options={[
+                  { value: '', label: 'All cities' },
+                  ...cities.map((c) => ({ value: c, label: c })),
+                ]}
+              />
             </div>
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="explore-suburb" className="text-xs font-semibold tracking-wide text-ink-3 uppercase">
                 Suburb <span className="font-normal normal-case text-ink-3">(optional)</span>
               </label>
-              <select
+              <Select
                 id="explore-suburb"
                 value={suburb}
                 disabled={!city || availableSuburbs.length === 0}
-                onChange={(e) => updateFilter({ suburb: e.target.value })}
-                className={cx(inputClasses, 'h-11 disabled:bg-paper disabled:text-ink-3')}
-              >
-                <option value="">{city ? 'All suburbs' : 'Choose a city first'}</option>
-                {availableSuburbs.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => updateFilter({ suburb: val })}
+                options={[
+                  { value: '', label: city ? 'All suburbs' : 'Choose a city first' },
+                  ...availableSuburbs.map((s) => ({ value: s, label: s })),
+                ]}
+              />
             </div>
 
             <div className="flex flex-col gap-1.5">

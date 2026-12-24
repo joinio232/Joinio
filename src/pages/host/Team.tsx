@@ -7,8 +7,9 @@ import { Badge, InvitationBadge, MembershipBadge, RoleBadge } from '../../compon
 import { Button } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { Dialog } from '../../components/ui/Dialog';
-import { FormError, inputClasses, TextField } from '../../components/ui/Field';
+import { FormError, TextField } from '../../components/ui/Field';
 import { RadioCard } from '../../components/ui/RadioCard';
+import { Select } from '../../components/ui/Select';
 import { Skeleton } from '../../components/ui/Spinner';
 import { useToast } from '../../components/ui/Toast';
 import { usePopover } from '../../components/ui/usePopover';
@@ -518,14 +519,18 @@ function PaymentSettingsCard({ hostId, hostName, members }: { hostId: string; ho
               Give it to someone else
             </label>
             <div className="flex gap-2">
-              <select id={selectId} value={choice} onChange={(e) => setChoice(e.target.value)} className={cx(inputClasses, 'h-10 min-w-0 flex-1 text-sm')}>
-                <option value="">Choose a team member</option>
-                {candidates.map((m) => (
-                  <option key={m.membershipId} value={m.membershipId}>
-                    {m.isYou ? `${m.fullName} (you)` : m.fullName} · {ROLE_LABELS[m.role]}
-                  </option>
-                ))}
-              </select>
+              <Select
+                id={selectId}
+                size="sm"
+                value={choice}
+                onChange={setChoice}
+                placeholder="Choose a team member"
+                className="min-w-0 flex-1"
+                options={candidates.map((m) => ({
+                  value: m.membershipId,
+                  label: `${m.isYou ? `${m.fullName} (you)` : m.fullName} · ${ROLE_LABELS[m.role]}`,
+                }))}
+              />
               <Button variant="secondary" disabled={!target} onClick={() => setConfirming(true)}>
                 Move
               </Button>
