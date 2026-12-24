@@ -37,7 +37,7 @@ import {
   useRefreshAll,
   useWorkspace,
 } from '../../lib/queries';
-import { formatMoneyCents } from '../../lib/timezone';
+import { formatCurrencyCents } from '../../lib/timezone';
 
 function PaymentSettingsSection({ hostId, account }: { hostId: string; account: HostPaymentAccountView }) {
   const toast = useToast();
@@ -422,32 +422,32 @@ export default function Payments() {
           <Card className="p-5">
             <p className="text-xs font-semibold tracking-wide text-ink-3 uppercase">Stripe captured</p>
             <p className="mt-1 font-display text-2xl font-semibold text-ink tabular-nums">
-              {formatMoneyCents(summary.stripeGrossCapturedCents, summary.currency)}
+              {formatCurrencyCents(summary.stripeGrossCapturedCents, summary.currency)}
             </p>
             <p className="mt-1 text-xs text-ink-3">
-              Event fees: {formatMoneyCents(summary.stripePlatformFeeCents, summary.currency)}
+              Event fees: {formatCurrencyCents(summary.stripePlatformFeeCents, summary.currency)}
             </p>
           </Card>
           <Card className="p-5">
             <p className="text-xs font-semibold tracking-wide text-ink-3 uppercase">Cash / PayID paid</p>
             <p className="mt-1 font-display text-2xl font-semibold text-ink tabular-nums">
-              {formatMoneyCents(summary.manualGrossConfirmedCents, summary.currency)}
+              {formatCurrencyCents(summary.manualGrossConfirmedCents, summary.currency)}
             </p>
             <p className="mt-1 text-xs text-ink-3">
-              {summary.awaitingManualCount} awaiting ({formatMoneyCents(summary.awaitingManualCents, summary.currency)})
+              {summary.awaitingManualCount} awaiting ({formatCurrencyCents(summary.awaitingManualCents, summary.currency)})
             </p>
           </Card>
           <Card className="p-5">
             <p className="text-xs font-semibold tracking-wide text-ink-3 uppercase">Offline fees accrued</p>
             <p className="mt-1 font-display text-2xl font-semibold text-ink tabular-nums">
-              {formatMoneyCents(summary.offlineFeesAccruedCents, summary.currency)}
+              {formatCurrencyCents(summary.offlineFeesAccruedCents, summary.currency)}
             </p>
             <p className="mt-1 text-xs text-ink-3">Recorded only, never deducted</p>
           </Card>
           <Card className="p-5">
             <p className="text-xs font-semibold tracking-wide text-ink-3 uppercase">Refunds</p>
             <p className="mt-1 font-display text-2xl font-semibold text-ink tabular-nums">
-              {formatMoneyCents(summary.stripeRefundedCents + summary.manualRefundedCents, summary.currency)}
+              {formatCurrencyCents(summary.stripeRefundedCents + summary.manualRefundedCents, summary.currency)}
             </p>
             <p className="mt-1 text-xs text-ink-3">{summary.pendingRefundCount} awaiting Stripe confirmation</p>
           </Card>
@@ -508,15 +508,15 @@ export default function Payments() {
                         <PaymentRecordStatusBadge status={p.status} />
                       </td>
                       <td className="py-3 pr-3 text-right align-top font-semibold tabular-nums">
-                        {formatMoneyCents(p.amountDueCents, p.currency)}
+                        {formatCurrencyCents(p.amountDueCents, p.currency)}
                         {p.refundedCents > 0 && (
                           <p className="text-[11px] font-normal text-danger">
-                            Refunded {formatMoneyCents(p.refundedCents, p.currency)}
+                            Refunded {formatCurrencyCents(p.refundedCents, p.currency)}
                           </p>
                         )}
                       </td>
                       <td className="py-3 pr-3 text-right align-top text-xs text-ink-2 tabular-nums">
-                        {formatMoneyCents(p.platformFeeCents, p.currency)}
+                        {formatCurrencyCents(p.platformFeeCents, p.currency)}
                         {p.method !== 'stripe_card' && <p className="text-[11px] text-ink-3">Accrued</p>}
                       </td>
                       <td className="py-3 text-right align-top">
@@ -599,7 +599,7 @@ export default function Payments() {
                         <RefundStatusBadge status={r.status} />
                       </td>
                       <td className="py-3 pr-3 text-right font-semibold tabular-nums">
-                        {formatMoneyCents(r.amountCents, r.currency)}
+                        {formatCurrencyCents(r.amountCents, r.currency)}
                       </td>
                       <td className="py-3 text-right">
                         {canRefund && r.refundMethod === 'stripe_refund' && r.status === 'pending_provider' && r.stripeRefundId ? (
@@ -668,7 +668,7 @@ export default function Payments() {
                         <OfflineFeeStatusBadge status={f.status} />
                       </td>
                       <td className="py-3 text-right font-semibold tabular-nums">
-                        {formatMoneyCents(f.feeAmountCents, f.currency)}
+                        {formatCurrencyCents(f.feeAmountCents, f.currency)}
                       </td>
                     </tr>
                   ))}
@@ -701,7 +701,7 @@ export default function Payments() {
             <FormError message={confirmError} />
             <p className="text-sm text-ink-2">
               {confirmTarget.participantName} · <strong>{PAYMENT_METHOD_LABELS[confirmTarget.method]}</strong> ·{' '}
-              <strong>{formatMoneyCents(confirmTarget.amountDueCents, confirmTarget.currency)}</strong>
+              <strong>{formatCurrencyCents(confirmTarget.amountDueCents, confirmTarget.currency)}</strong>
             </p>
             <TextField
               label="Reference note"
@@ -743,7 +743,7 @@ export default function Payments() {
               inputMode="decimal"
               value={refundAmountDollars}
               onChange={(e) => setRefundAmountDollars(e.target.value)}
-              hint={`Max refundable: ${formatMoneyCents(refundTarget.refundableCents, refundTarget.currency)}`}
+              hint={`Max refundable: ${formatCurrencyCents(refundTarget.refundableCents, refundTarget.currency)}`}
             />
             <div className="flex flex-col gap-1.5">
               <label htmlFor="refund-reason" className="text-sm font-medium text-ink">

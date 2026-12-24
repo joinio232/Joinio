@@ -216,9 +216,14 @@ export function formatLocalTimeLabel(hhmm: string): string {
   return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
 }
 
-export function formatMoneyCents(cents: number, currency = 'AUD'): string {
-  if (cents === 0) return 'Free';
+/** Formats an integer minor-unit currency value without turning 0 into "Free" (for financial ledgers). */
+export function formatCurrencyCents(cents: number, currency = 'AUD'): string {
   const dollars = (cents / 100).toFixed(2);
   const clean = dollars.endsWith('.00') ? dollars.slice(0, -3) : dollars;
   return currency === 'AUD' ? `$${clean}` : `${currency} $${clean}`;
+}
+
+export function formatMoneyCents(cents: number, currency = 'AUD'): string {
+  if (cents === 0) return 'Free';
+  return formatCurrencyCents(cents, currency);
 }

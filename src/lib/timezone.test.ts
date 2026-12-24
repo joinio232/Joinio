@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatCurrencyCents,
   formatDayInZone,
   formatLocalTimeLabel,
   formatMoneyCents,
@@ -51,5 +52,9 @@ describe('timezone DST and formatting utilities', () => {
     expect(formatMoneyCents(1500)).toBe('$15');
     expect(formatMoneyCents(2550)).toBe('$25.50');
     expect(formatMoneyCents(50, 'USD')).toBe('USD $0.50');
+    expect(formatCurrencyCents(0)).toBe('$0');
+    expect(formatCurrencyCents(0, 'USD')).toBe('USD $0');
+    expect(formatCurrencyCents(50)).toBe('$0.50');
+    expect(formatCurrencyCents(6500)).toBe('$65');
   });
 });
