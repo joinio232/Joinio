@@ -359,6 +359,10 @@ const ALL_OWNER_PERMISSIONS = [
   'tickets.manage',
   'classes.manage',
   'schedule.manage',
+  'payments.manual_confirm',
+  'refunds.manage',
+  'discounts.manage',
+  'finance.view',
   'payments.settings',
 ];
 
