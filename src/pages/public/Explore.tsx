@@ -206,189 +206,146 @@ export default function Explore() {
   return (
     <div className="min-h-dvh">
       <PublicHeader next="/explore" />
-      <main id="main" className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
-        <header className="max-w-2xl">
-          <p className="eyebrow">Explore</p>
-          <h1 className="mt-2 text-4xl sm:text-5xl">
-            {city ? `Events & classes in ${city}` : 'Find your next event or class'}
-          </h1>
-          <p className="mt-3 text-[17px] text-ink-2">
-            Start with your city, narrow by suburb or category, and book straight into published Joinio activities or jump to approved community events.
-          </p>
+      <main id="main" className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
+        <header className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+          <div>
+            <h1 className="text-3xl sm:text-[34px]">
+              {city ? `Events & classes in ${city}` : 'Explore events & classes'}
+            </h1>
+            <p className="mt-1 text-sm text-ink-2">
+              Browse upcoming classes, workshops and community events by city or suburb.
+            </p>
+          </div>
+          <div
+            className="inline-flex w-fit flex-wrap gap-1 rounded-full border border-line bg-surface p-1 shadow-card"
+            role="tablist"
+            aria-label="Filter by activity type"
+          >
+            {KIND_TABS.map((t) => {
+              const active = kind === t.value;
+              return (
+                <button
+                  key={t.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => updateFilter({ kind: t.value })}
+                  className={cx(
+                    'rounded-full px-3 py-1.5 text-xs font-semibold transition-colors',
+                    active ? 'bg-ember text-white' : 'text-ink-2 hover:bg-paper hover:text-ink',
+                  )}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
         </header>
 
         <section
           aria-label="Browse filters"
-          className="mt-8 flex flex-col gap-5 rounded-card border border-line bg-surface p-4 shadow-card sm:p-6"
+          className="mt-4 rounded-2xl border border-line bg-surface p-2.5 shadow-card"
         >
-          {/* Step 1: City-first selection + optional suburb + search */}
-          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.6fr)]">
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="explore-city" className="text-xs font-semibold tracking-wide text-ink-3 uppercase">
-                City
-              </label>
-              <Select
-                id="explore-city"
-                value={city}
-                onChange={(val) => updateFilter({ city: val })}
-                options={[
-                  { value: '', label: 'All cities' },
-                  ...cities.map((c) => ({ value: c, label: c })),
-                ]}
+          <div className="grid gap-2 md:grid-cols-[minmax(0,1.5fr)_10.5rem_11rem_12.5rem]">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
+              <input
+                id="explore-search"
+                type="search"
+                aria-label="Search activities"
+                value={query}
+                onChange={(e) => updateFilter({ q: e.target.value })}
+                placeholder="Search title, studio, venue or suburb…"
+                className={cx(inputClasses, 'h-10 pr-9 pl-10 text-sm')}
               />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="explore-suburb" className="text-xs font-semibold tracking-wide text-ink-3 uppercase">
-                Suburb <span className="font-normal normal-case text-ink-3">(optional)</span>
-              </label>
-              <Select
-                id="explore-suburb"
-                value={suburb}
-                disabled={!city || availableSuburbs.length === 0}
-                onChange={(val) => updateFilter({ suburb: val })}
-                options={[
-                  { value: '', label: city ? 'All suburbs' : 'Choose a city first' },
-                  ...availableSuburbs.map((s) => ({ value: s, label: s })),
-                ]}
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="explore-search" className="text-xs font-semibold tracking-wide text-ink-3 uppercase">
-                Search
-              </label>
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
-                <input
-                  id="explore-search"
-                  type="search"
-                  value={query}
-                  onChange={(e) => updateFilter({ q: e.target.value })}
-                  placeholder="Title, studio, organiser, venue or suburb…"
-                  className={cx(inputClasses, 'h-11 pr-9 pl-10')}
-                />
-                {query && (
-                  <button
-                    type="button"
-                    onClick={() => updateFilter({ q: '' })}
-                    aria-label="Clear search"
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1 text-ink-3 hover:bg-paper-2 hover:text-ink"
-                  >
-                    <X className="size-3.5" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Step 2: City quick pills when multiple cities exist */}
-          {cities.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Quick city selection">
-              <button
-                type="button"
-                aria-pressed={!city}
-                onClick={() => updateFilter({ city: '' })}
-                className={cx(
-                  'rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors',
-                  !city ? 'border-ink bg-ink text-paper' : 'border-line bg-paper text-ink-2 hover:border-ink/40 hover:text-ink',
-                )}
-              >
-                All cities
-              </button>
-              {cities.map((c) => {
-                const active = city.toLowerCase() === c.toLowerCase();
-                return (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => updateFilter({ city: c })}
-                    className={cx(
-                      'inline-flex items-center gap-1 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors',
-                      active ? 'border-ink bg-ink text-paper' : 'border-line bg-paper text-ink-2 hover:border-ink/40 hover:text-ink',
-                    )}
-                  >
-                    <MapPin className="size-3" aria-hidden="true" />
-                    {c}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Step 3: Type tabs + Category chips */}
-          <div className="flex flex-col gap-3 border-t border-line pt-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter by activity type">
-                {KIND_TABS.map((t) => {
-                  const active = kind === t.value;
-                  return (
-                    <button
-                      key={t.value}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => updateFilter({ kind: t.value })}
-                      className={cx(
-                        'rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors',
-                        active ? 'border-ember bg-ember text-white' : 'border-line bg-surface text-ink-2 hover:border-ink/40 hover:text-ink',
-                      )}
-                    >
-                      {t.label}
-                    </button>
-                  );
-                })}
-              </div>
-              {hasFilters && (
-                <Button variant="ghost" size="sm" onClick={resetAll}>
-                  Clear filters
-                </Button>
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => updateFilter({ q: '' })}
+                  aria-label="Clear search"
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1 text-ink-3 hover:bg-paper-2 hover:text-ink"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
               )}
             </div>
 
-            {categories.length > 0 && (
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by category">
-                <button
-                  type="button"
-                  aria-pressed={!categorySlug}
-                  onClick={() => updateFilter({ category: '' })}
-                  className={cx(
-                    'rounded-full px-3 py-1 text-xs font-medium transition-colors',
-                    !categorySlug ? 'bg-ink text-paper' : 'bg-paper-2 text-ink-2 hover:text-ink',
-                  )}
-                >
-                  All categories
-                </button>
-                {categories.map((cat) => {
-                  const active = categorySlug === cat.slug;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => updateFilter({ category: active ? '' : cat.slug })}
-                      className={cx(
-                        'rounded-full px-3 py-1 text-xs font-medium transition-colors',
-                        active ? 'bg-ink text-paper' : 'bg-paper-2 text-ink-2 hover:text-ink',
-                      )}
-                    >
-                      {cat.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            <Select
+              id="explore-city"
+              size="sm"
+              ariaLabel="City"
+              value={city}
+              onChange={(val) => updateFilter({ city: val })}
+              options={[
+                { value: '', label: 'All cities' },
+                ...cities.map((c) => ({ value: c, label: c })),
+              ]}
+            />
+
+            <Select
+              id="explore-suburb"
+              size="sm"
+              ariaLabel="Suburb"
+              value={suburb}
+              disabled={!city || availableSuburbs.length === 0}
+              onChange={(val) => updateFilter({ suburb: val })}
+              options={[
+                { value: '', label: city ? 'All suburbs' : 'Suburb (pick city)' },
+                ...availableSuburbs.map((s) => ({ value: s, label: s })),
+              ]}
+            />
+
+            <Select
+              id="explore-category"
+              size="sm"
+              ariaLabel="Category"
+              value={categorySlug}
+              onChange={(val) => updateFilter({ category: val })}
+              options={[
+                { value: '', label: 'All categories' },
+                ...categories.map((cat) => ({ value: cat.slug, label: cat.name })),
+              ]}
+            />
           </div>
         </section>
 
-        <section className="mt-8" aria-label="Discovery results">
-          <div className="mb-4 flex items-baseline justify-between gap-4">
-            <p className="text-sm text-ink-2">
-              {resultsQuery.isPending
-                ? 'Loading activities…'
-                : `${items.length} ${items.length === 1 ? 'listing' : 'listings'}${city ? ` in ${suburb ? `${suburb}, ${city}` : city}` : ''}`}
-            </p>
+        <section className="mt-4" aria-label="Discovery results">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <p className="text-sm font-medium text-ink-2">
+                {resultsQuery.isPending
+                  ? 'Loading activities…'
+                  : `${items.length} ${items.length === 1 ? 'listing' : 'listings'}${city ? ` in ${suburb ? `${suburb}, ${city}` : city}` : ''}`}
+              </p>
+              {cities.length > 0 && (
+                <div className="hidden items-center gap-1.5 sm:flex" role="group" aria-label="Quick city selection">
+                  <span aria-hidden="true" className="text-line-strong">·</span>
+                  {cities.map((c) => {
+                    const active = city.toLowerCase() === c.toLowerCase();
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => updateFilter({ city: active ? '' : c })}
+                        className={cx(
+                          'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors',
+                          active ? 'border-ink bg-ink text-paper' : 'border-line bg-surface text-ink-2 hover:border-ink/40 hover:text-ink',
+                        )}
+                      >
+                        <MapPin className="size-3" aria-hidden="true" />
+                        {c}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            {hasFilters && (
+              <Button variant="ghost" size="sm" onClick={resetAll} className="h-7 px-2.5 text-xs">
+                Clear filters
+              </Button>
+            )}
           </div>
 
           {resultsQuery.isPending ? (
