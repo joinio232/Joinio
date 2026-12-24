@@ -13,8 +13,209 @@
       href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Instrument+Sans:wght@400..700&display=swap"
       rel="stylesheet"
     />
+    <style>
+      #joinio-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background-color: #f6f3ec;
+        background-image:
+          radial-gradient(ellipse 78% 58% at 50% 42%, #fdfcf9 0%, rgba(246, 243, 236, 0.96) 62%, #ece5d7 100%);
+        color: #17150f;
+        user-select: none;
+        touch-action: none;
+        transition:
+          opacity 380ms cubic-bezier(0.2, 0.8, 0.2, 1),
+          transform 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+
+      #joinio-splash.is-exiting {
+        opacity: 0;
+        transform: translateY(-6px) scale(1.015);
+        pointer-events: none;
+      }
+
+      .jsplash-stage {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+      }
+
+      .jsplash-aura {
+        position: absolute;
+        top: -54px;
+        left: 50%;
+        width: 240px;
+        height: 240px;
+        transform: translateX(-50%);
+        border-radius: 9999px;
+        border: 1px solid rgba(23, 21, 15, 0.055);
+        pointer-events: none;
+        animation: jsplash-ring 950ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+      }
+
+      .jsplash-aura::after {
+        content: "";
+        position: absolute;
+        inset: 26px;
+        border-radius: 9999px;
+        border: 1px solid rgba(217, 67, 31, 0.11);
+      }
+
+      .jsplash-mark {
+        width: 72px;
+        height: 46px;
+        overflow: visible;
+      }
+
+      .jsplash-c1 {
+        animation: jsplash-join-left 620ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+      }
+
+      .jsplash-c2 {
+        animation: jsplash-join-right 620ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+      }
+
+      .jsplash-word {
+        margin: 14px 0 0 0;
+        font-family: "Bricolage Grotesque", "Instrument Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+        font-size: 34px;
+        font-weight: 700;
+        line-height: 1;
+        letter-spacing: -0.045em;
+        color: #17150f;
+        animation: jsplash-rise 520ms cubic-bezier(0.2, 0.8, 0.2, 1) 110ms both;
+      }
+
+      .jsplash-eyebrow {
+        margin: 10px 0 0 0;
+        font-family: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: #5f594e;
+        animation: jsplash-rise 520ms cubic-bezier(0.2, 0.8, 0.2, 1) 190ms both;
+      }
+
+      .jsplash-track {
+        position: relative;
+        margin-top: 22px;
+        width: 116px;
+        height: 2.5px;
+        overflow: hidden;
+        border-radius: 9999px;
+        background: #dcd4c4;
+        animation: jsplash-fade 360ms ease-out 220ms both;
+      }
+
+      .jsplash-bar {
+        width: 100%;
+        height: 100%;
+        border-radius: 9999px;
+        background: #d9431f;
+        transform-origin: left center;
+        animation: jsplash-progress 1150ms cubic-bezier(0.2, 0.8, 0.2, 1) 180ms both;
+      }
+
+      @keyframes jsplash-join-left {
+        from {
+          opacity: 0;
+          transform: translateX(-8px) scale(0.92);
+        }
+        to {
+          opacity: 1;
+          transform: translateX(0) scale(1);
+        }
+      }
+
+      @keyframes jsplash-join-right {
+        from {
+          opacity: 0;
+          transform: translateX(8px) scale(0.92);
+        }
+        to {
+          opacity: 1;
+          transform: translateX(0) scale(1);
+        }
+      }
+
+      @keyframes jsplash-rise {
+        from {
+          opacity: 0;
+          transform: translateY(8px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      @keyframes jsplash-fade {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+
+      @keyframes jsplash-progress {
+        from {
+          transform: scaleX(0.08);
+        }
+        to {
+          transform: scaleX(1);
+        }
+      }
+
+      @keyframes jsplash-ring {
+        from {
+          opacity: 0;
+          transform: translateX(-50%) scale(0.88);
+        }
+        to {
+          opacity: 1;
+          transform: translateX(-50%) scale(1);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .jsplash-aura,
+        .jsplash-c1,
+        .jsplash-c2,
+        .jsplash-word,
+        .jsplash-eyebrow,
+        .jsplash-track,
+        .jsplash-bar {
+          animation: none !important;
+        }
+        #joinio-splash {
+          transition-duration: 120ms !important;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="joinio-splash" role="status" aria-label="Loading Joinio" aria-live="polite">
+      <div class="jsplash-stage">
+        <span class="jsplash-aura" aria-hidden="true"></span>
+        <svg viewBox="0 0 34 22" class="jsplash-mark" aria-hidden="true">
+          <circle cx="11" cy="11" r="9.5" fill="#17150f" class="jsplash-c1" />
+          <circle cx="23" cy="11" r="9.5" fill="#d9431f" stroke="#f6f3ec" stroke-width="2.5" class="jsplash-c2" />
+        </svg>
+        <p class="jsplash-word">joinio</p>
+        <p class="jsplash-eyebrow">Hosts · Classes · Events</p>
+        <div class="jsplash-track" aria-hidden="true">
+          <div class="jsplash-bar"></div>
+        </div>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

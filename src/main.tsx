@@ -6,6 +6,7 @@ import { RouterProvider } from 'react-router/dom';
 import { appRoutes, ScrollToTop } from './App';
 import { AuthProvider } from './auth/AuthProvider';
 import { DemoInbox } from './components/DemoInbox';
+import { SplashController } from './components/ui/SplashScreen';
 import { Spinner } from './components/ui/Spinner';
 import { ToastProvider } from './components/ui/Toast';
 import { ApiError, isApiError } from './lib/backend';
@@ -39,6 +40,7 @@ function Root() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <ToastProvider>
+          <SplashController />
           <ScrollToTop />
           <Outlet />
           <DemoInbox />
