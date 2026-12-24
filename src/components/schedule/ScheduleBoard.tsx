@@ -55,7 +55,7 @@ export function ScheduleRow({
   return (
     <li
       className={cx(
-        'group relative grid animate-[rise_0.45s_cubic-bezier(0.2,0.8,0.2,1)_both] grid-cols-[5.5rem_1fr] gap-x-4 gap-y-3 rounded-card border border-line bg-surface p-4 transition-[border-color,box-shadow] hover:border-[var(--host)]/35 hover:shadow-lift sm:grid-cols-[6.5rem_8.5rem_1fr_auto] sm:items-center sm:p-5',
+        'group relative grid animate-[rise_0.45s_cubic-bezier(0.2,0.8,0.2,1)_both] grid-cols-[5.5rem_1fr] gap-x-4 gap-y-3 rounded-card border border-line bg-surface p-4 transition-[border-color,box-shadow] hover:border-[var(--host)]/35 hover:shadow-lift sm:grid-cols-[6.5rem_10rem_1fr_auto] sm:items-center sm:p-5',
         cancelled && 'bg-surface/60',
       )}
       style={{ animationDelay: `${Math.min(index, 8) * 55}ms` }}
@@ -76,7 +76,7 @@ export function ScheduleRow({
 
       <div
         className={cx(
-          'relative order-1 col-span-2 h-36 overflow-hidden rounded-2xl bg-[var(--host-soft)] sm:order-2 sm:col-span-1 sm:h-24 sm:w-[8.5rem]',
+          'relative order-1 col-span-2 aspect-[16/10] w-full overflow-hidden rounded-2xl bg-[var(--host-soft)] sm:order-2 sm:col-span-1 sm:w-40',
           cancelled && 'opacity-60 grayscale',
         )}
       >

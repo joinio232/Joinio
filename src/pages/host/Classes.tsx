@@ -130,9 +130,9 @@ export default function Classes() {
                   to={s.id}
                   className="group flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card transition-[border-color,box-shadow,translate] hover:-translate-y-0.5 hover:border-[var(--host)]/40 hover:shadow-lift"
                 >
-                  <div className="relative h-36 overflow-hidden bg-[var(--host-soft)]">
+                  <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--host-soft)]">
                     {img ? (
-                      <img src={img} alt="" className="size-full object-cover transition-transform duration-500 group-hover:scale-105" />
+                      <img src={img} alt="" className="size-full object-cover object-center transition-transform duration-500 group-hover:scale-105" />
                     ) : (
                       <span
                         aria-hidden="true"

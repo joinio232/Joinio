@@ -47,17 +47,23 @@ function DiscoveryCard({ item }: { item: DiscoveryItemView }) {
       <Link to={itemDetailHref(item)} viewTransition className="flex flex-1 flex-col">
         <div
           className={cx(
-            'relative h-44 overflow-hidden',
+            'relative aspect-[16/10] w-full overflow-hidden',
             external ? 'bg-paper-2' : 'bg-[var(--host-soft)]',
           )}
         >
           {item.coverUrl ? (
-            <img
-              src={item.coverUrl}
-              alt=""
-              loading="lazy"
-              className="size-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-            />
+            <>
+              <img
+                src={item.coverUrl}
+                alt=""
+                loading="lazy"
+                className="size-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-105"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-ink/35 via-ink/10 to-transparent"
+              />
+            </>
           ) : (
             <span
               aria-hidden="true"
@@ -70,15 +76,17 @@ function DiscoveryCard({ item }: { item: DiscoveryItemView }) {
             </span>
           )}
           <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
-            <Badge tone={external ? 'info' : 'ink'}>
+            <Badge tone={external ? 'info' : 'ink'} className="shadow-xs">
               {external && <ExternalLink className="size-3" aria-hidden="true" />}
               {DISCOVERY_KIND_LABELS[item.itemKind]}
             </Badge>
-            <Badge tone="neutral">{item.categoryName}</Badge>
+            <Badge tone="neutral" className="bg-surface/95 text-ink shadow-xs backdrop-blur-xs">
+              {item.categoryName}
+            </Badge>
           </div>
           {full && (
             <div className="absolute right-3 bottom-3">
-              <Badge tone="danger">Full</Badge>
+              <Badge tone="danger" className="shadow-xs">Full</Badge>
             </div>
           )}
         </div>
@@ -89,7 +97,7 @@ function DiscoveryCard({ item }: { item: DiscoveryItemView }) {
             {formatDayInZone(item.startsAt, item.timezone)} · {formatTimeInZone(item.startsAt, item.timezone)} ({tzShort})
           </p>
 
-          <h2 className="mt-1.5 text-xl leading-snug text-ink">{item.title}</h2>
+          <h2 className="mt-1.5 line-clamp-2 text-xl leading-snug text-ink">{item.title}</h2>
 
           <div className="mt-2.5 flex items-center gap-2 text-sm text-ink-2">
             {!external && item.hostColor ? (
@@ -391,9 +399,16 @@ export default function Explore() {
           </div>
 
           {resultsQuery.isPending ? (
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {[0, 1, 2, 3, 4, 5].map((i) => (
-                <Skeleton key={i} className="h-80 !rounded-card" />
+                <div key={i} className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
+                  <Skeleton className="aspect-[16/10] w-full !rounded-none" />
+                  <div className="flex flex-col gap-3 p-5">
+                    <Skeleton className="h-3 w-1/2" />
+                    <Skeleton className="h-6 w-4/5" />
+                    <Skeleton className="h-4 w-2/3" />
+                  </div>
+                </div>
               ))}
             </div>
           ) : resultsQuery.isError ? (
@@ -414,7 +429,7 @@ export default function Explore() {
               )}
             </Card>
           ) : (
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {items.map((item) => (
                 <DiscoveryCard key={`${item.itemKind}-${item.id}`} item={item} />
               ))}
