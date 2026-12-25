@@ -16,39 +16,13 @@ import type { BookingDetailView } from '../../lib/backend/types';
 import { cx } from '../../lib/cx';
 import { initials } from '../../lib/format';
 import { hostVars } from '../../lib/hostColors';
+import { buildCode128SvgModel } from '../../lib/barcode';
 import { buildBookingQrPayload, buildQrSvgModel } from '../../lib/qr';
 import { formatDayInZone, formatTimeInZone, getZoneShortName } from '../../lib/timezone';
 import { HostMark } from '../ui/Avatar';
 import { BookingStatusBadge, DemoBadge, PaymentStatusBadge } from '../ui/Badge';
 import { Dialog } from '../ui/Dialog';
 import { useToast } from '../ui/Toast';
-
-/** Builds deterministic high-contrast 1D bar widths for the booking reference. */
-function buildBarcodeBars(code: string): Array<{ x: number; w: number }> {
-  const bars: Array<{ x: number; w: number }> = [];
-  let cursor = 0;
-
-  bars.push({ x: cursor, w: 2 });
-  cursor += 4;
-  bars.push({ x: cursor, w: 2 });
-  cursor += 5;
-
-  const seedStr = `${code}:JOINIO:PASS`;
-  for (let i = 0; i < seedStr.length; i += 1) {
-    const bits = seedStr.charCodeAt(i) ^ ((i * 37) & 0xff);
-    for (let j = 0; j < 4; j += 1) {
-      const barW = ((bits >> (j * 2)) & 3) + 1;
-      const gapW = ((bits >> ((j * 2 + 1) % 8)) & 3) + 1.5;
-      bars.push({ x: cursor, w: barW });
-      cursor += barW + gapW;
-    }
-  }
-
-  bars.push({ x: cursor, w: 2 });
-  cursor += 4;
-  bars.push({ x: cursor, w: 2 });
-  return bars;
-}
 
 /** Tear-line separator with transparent semicircular cutouts on screen and clean dashed line on print. */
 function TicketPerforation() {
@@ -90,7 +64,7 @@ function summarizeAdmission(booking: BookingDetailView): string {
 export function BookingTicketPass({ booking }: { booking: BookingDetailView }) {
   const toast = useToast();
   const [passMode, setPassMode] = useState<'barcode' | 'qr'>('barcode');
-  const [qrZoomOpen, setQrZoomOpen] = useState(false);
+  const [zoomKind, setZoomKind] = useState<'barcode' | 'qr' | null>(null);
 
   const isConfirmed = booking.status === 'confirmed';
   const isHold = booking.status === 'pending_payment' || booking.status === 'awaiting_manual_confirmation';
@@ -100,9 +74,7 @@ export function BookingTicketPass({ booking }: { booking: BookingDetailView }) {
   const place = booking.location || [booking.suburb, booking.city].filter(Boolean).join(', ') || 'Location TBA';
   const admissionSummary = summarizeAdmission(booking);
 
-  const bars = useMemo(() => buildBarcodeBars(booking.bookingReference), [booking.bookingReference]);
-  const barWidth = bars.length > 0 ? bars[bars.length - 1].x + bars[bars.length - 1].w : 200;
-
+  const barcodeModel = useMemo(() => buildCode128SvgModel(booking.bookingReference), [booking.bookingReference]);
   const qrPayload = useMemo(() => buildBookingQrPayload(booking.id), [booking.id]);
   const qrModel = useMemo(() => buildQrSvgModel(qrPayload), [qrPayload]);
 
@@ -263,27 +235,43 @@ export function BookingTicketPass({ booking }: { booking: BookingDetailView }) {
 
           {isConfirmed ? (
             <>
-              {/* Screen mode: toggles cleanly between Barcode and real Scannable QR Code */}
+              {/* Screen mode: toggles cleanly between real Code 128 Barcode and real Scannable QR Code */}
               <div className="print:hidden">
                 {passMode === 'barcode' ? (
-                  <div className="mt-2 flex flex-col items-center">
-                    <svg
-                      role="img"
-                      aria-label={`Admission barcode for booking ${booking.bookingReference}`}
-                      viewBox={`0 0 ${barWidth} 56`}
-                      preserveAspectRatio="none"
-                      className="h-12 w-full max-w-[300px] sm:h-13"
+                  <div className="mt-2 flex flex-col items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setZoomKind('barcode')}
+                      aria-label="Enlarge check-in barcode"
+                      className="w-full max-w-[310px] cursor-zoom-in rounded-2xl border border-line bg-white px-2.5 py-2.5 transition-transform hover:scale-[1.01] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                     >
-                      {bars.map((bar, idx) => (
-                        <rect key={idx} x={bar.x} y={0} width={bar.w} height={56} rx={0.6} fill="var(--color-ink)" />
-                      ))}
-                    </svg>
+                      <svg
+                        role="img"
+                        aria-label={`Admission Code 128 barcode for booking ${booking.bookingReference}`}
+                        data-barcode-value={barcodeModel.text}
+                        viewBox={`0 0 ${barcodeModel.viewBoxWidth} ${barcodeModel.viewBoxHeight}`}
+                        preserveAspectRatio="xMidYMid meet"
+                        className="block h-16 w-full sm:h-[74px]"
+                        shapeRendering="crispEdges"
+                      >
+                        <rect width={barcodeModel.viewBoxWidth} height={barcodeModel.viewBoxHeight} fill="#ffffff" />
+                        <path d={barcodeModel.pathData} fill="#000000" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setZoomKind('barcode')}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-3 underline-offset-2 hover:text-ink hover:underline"
+                    >
+                      <Maximize2 className="size-3" aria-hidden="true" />
+                      Code 128 · Tap barcode to enlarge
+                    </button>
                   </div>
                 ) : (
                   <div className="mt-2 flex flex-col items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setQrZoomOpen(true)}
+                      onClick={() => setZoomKind('qr')}
                       aria-label="Enlarge check-in QR code"
                       className="cursor-zoom-in rounded-2xl border border-line bg-white p-2.5 transition-transform hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                     >
@@ -301,7 +289,7 @@ export function BookingTicketPass({ booking }: { booking: BookingDetailView }) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setQrZoomOpen(true)}
+                      onClick={() => setZoomKind('qr')}
                       className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-3 underline-offset-2 hover:text-ink hover:underline"
                     >
                       <Maximize2 className="size-3" aria-hidden="true" />
@@ -311,20 +299,23 @@ export function BookingTicketPass({ booking }: { booking: BookingDetailView }) {
                 )}
               </div>
 
-              {/* Print mode: shows BOTH crisp barcode + scannable QR side-by-side cleanly */}
+              {/* Print mode: shows BOTH crisp Code 128 barcode + scannable QR side-by-side cleanly */}
               <div className="mt-3 hidden items-center justify-between gap-6 print:flex">
                 <div className="min-w-0 flex-1">
-                  <svg
-                    role="img"
-                    aria-label={`Printable barcode for ${booking.bookingReference}`}
-                    viewBox={`0 0 ${barWidth} 52`}
-                    preserveAspectRatio="none"
-                    className="h-12 w-full max-w-[260px]"
-                  >
-                    {bars.map((bar, idx) => (
-                      <rect key={idx} x={bar.x} y={0} width={bar.w} height={52} rx={0.6} fill="#000000" />
-                    ))}
-                  </svg>
+                  <div className="inline-block w-full max-w-[272px] rounded-xl border border-line bg-white px-2 py-2">
+                    <svg
+                      role="img"
+                      aria-label={`Printable Code 128 barcode for ${booking.bookingReference}`}
+                      data-barcode-value={barcodeModel.text}
+                      viewBox={`0 0 ${barcodeModel.viewBoxWidth} ${barcodeModel.viewBoxHeight}`}
+                      preserveAspectRatio="xMidYMid meet"
+                      className="block h-14 w-full"
+                      shapeRendering="crispEdges"
+                    >
+                      <rect width={barcodeModel.viewBoxWidth} height={barcodeModel.viewBoxHeight} fill="#ffffff" />
+                      <path d={barcodeModel.pathData} fill="#000000" />
+                    </svg>
+                  </div>
                   <p className="mt-1.5 font-mono text-[10px] text-ink-3">{qrPayload}</p>
                 </div>
                 <div className="shrink-0 rounded-xl border border-line bg-white p-1.5">
@@ -407,31 +398,56 @@ export function BookingTicketPass({ booking }: { booking: BookingDetailView }) {
       </div>
 
       <Dialog
-        open={qrZoomOpen && isConfirmed}
-        onClose={() => setQrZoomOpen(false)}
+        open={zoomKind !== null && isConfirmed}
+        onClose={() => setZoomKind(null)}
         title={booking.title}
         description={`Check-in pass · ${booking.bookingReference}`}
         className="print:hidden"
       >
-        <div className="flex flex-col items-center gap-3 py-1 text-center">
-          <div className="rounded-2xl border border-line bg-white p-3.5">
-            <svg
-              role="img"
-              aria-label={`Enlarged check-in QR code for booking ${booking.bookingReference}`}
-              data-qr-payload={qrPayload}
-              viewBox={`0 0 ${qrModel.viewBoxSize} ${qrModel.viewBoxSize}`}
-              className="size-[min(16rem,44dvh)] max-w-full"
-              shapeRendering="crispEdges"
-            >
-              <rect width={qrModel.viewBoxSize} height={qrModel.viewBoxSize} fill="#ffffff" />
-              <path d={qrModel.pathData} fill="#000000" />
-            </svg>
+        {zoomKind === 'barcode' ? (
+          <div className="flex flex-col items-center gap-3 py-1 text-center">
+            <div className="w-full rounded-2xl border border-line bg-white px-4 py-5">
+              <svg
+                role="img"
+                aria-label={`Enlarged check-in Code 128 barcode for booking ${booking.bookingReference}`}
+                data-barcode-value={barcodeModel.text}
+                viewBox={`0 0 ${barcodeModel.viewBoxWidth} ${barcodeModel.viewBoxHeight}`}
+                preserveAspectRatio="xMidYMid meet"
+                className="block h-28 w-full"
+                shapeRendering="crispEdges"
+              >
+                <rect width={barcodeModel.viewBoxWidth} height={barcodeModel.viewBoxHeight} fill="#ffffff" />
+                <path d={barcodeModel.pathData} fill="#000000" />
+              </svg>
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-ink-2">Present this Code 128 barcode at check-in</p>
+              <p className="font-mono text-xs font-semibold tracking-[0.18em] text-ink uppercase">
+                {barcodeModel.text}
+              </p>
+            </div>
           </div>
-          <div className="space-y-1">
-            <p className="text-xs font-medium text-ink-2">Point your phone camera at the code above</p>
-            <p className="break-all font-mono text-[11px] text-ink-3">{qrPayload}</p>
+        ) : (
+          <div className="flex flex-col items-center gap-3 py-1 text-center">
+            <div className="rounded-2xl border border-line bg-white p-3.5">
+              <svg
+                role="img"
+                aria-label={`Enlarged check-in QR code for booking ${booking.bookingReference}`}
+                data-qr-payload={qrPayload}
+                viewBox={`0 0 ${qrModel.viewBoxSize} ${qrModel.viewBoxSize}`}
+                className="size-[min(16rem,44dvh)] max-w-full"
+                shapeRendering="crispEdges"
+              >
+                <rect width={qrModel.viewBoxSize} height={qrModel.viewBoxSize} fill="#ffffff" />
+                <path d={qrModel.pathData} fill="#000000" />
+              </svg>
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-ink-2">Point your phone camera at the code above</p>
+              <p className="break-all font-mono text-[11px] text-ink-3">{qrPayload}</p>
+            </div>
           </div>
-        </div>
+        )}
       </Dialog>
     </div>
   );
