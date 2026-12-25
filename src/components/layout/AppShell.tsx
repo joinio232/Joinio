@@ -43,7 +43,7 @@ export function AppHeader() {
 
   return (
     <header
-      className={cx('vt-header sticky top-0 z-40 border-b border-line bg-paper transition-shadow duration-300', scrolled && HEADER_SCROLLED_SHADOW)}
+      className={cx('vt-header sticky top-0 z-40 border-b border-line bg-paper transition-shadow duration-300 print:hidden', scrolled && HEADER_SCROLLED_SHADOW)}
       style={color ? hostVars(color) : undefined}
     >
       {/* Entering a host's workspace draws its colour across the top, so the change of context is felt as well as read. */}

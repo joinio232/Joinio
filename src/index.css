@@ -260,3 +260,33 @@
   text-transform: uppercase;
   color: var(--color-ink-3);
 }
+
+.ticket-shell {
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--host) 84%, #ffffff),
+    var(--host) 46%,
+    color-mix(in srgb, var(--host) 68%, #0c0b09)
+  );
+}
+
+@page {
+  size: auto;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #17150f !important;
+    min-height: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .ticket-shell {
+    background: #ffffff !important;
+    box-shadow: none !important;
+  }
+}

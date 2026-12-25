@@ -43,7 +43,7 @@ export function DemoInbox() {
         type="button"
         onClick={() => setOpen(true)}
         title="Demo inbox"
-        className="press fixed bottom-4 left-4 z-30 grid size-10 place-items-center rounded-full border border-line-strong bg-surface text-ink-2 shadow-lift transition-colors hover:text-ink"
+        className="press fixed bottom-4 left-4 z-30 grid size-10 place-items-center rounded-full border border-line-strong bg-surface text-ink-2 shadow-lift transition-colors hover:text-ink print:hidden"
       >
         <Inbox className="size-4" aria-hidden="true" />
         <span className="sr-only">Demo inbox</span>

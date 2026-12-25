@@ -31,7 +31,7 @@ export function PublicHeader({ next }: { next?: string }) {
   return (
     <>
       <SkipLink />
-      <header className="vt-header pointer-events-none sticky top-0 z-40 flex h-[72px] items-center px-2 sm:px-4">
+      <header className="vt-header pointer-events-none sticky top-0 z-40 flex h-[72px] items-center px-2 sm:px-4 print:hidden">
         {/* Content softens as it passes under the header (a blur that eases off downwards), so nothing collides
             with the pill. Blur rather than a paper-coloured fade, so it suits light and dark sections alike. */}
         <div
