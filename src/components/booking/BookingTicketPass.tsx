@@ -111,10 +111,11 @@ export function BookingTicketPass({ booking }: { booking: BookingDetailView }) {
         <Link
           to="/home#bookings"
           aria-label="Back to your bookings"
-          className="press grid size-9 place-items-center rounded-full bg-white/15 text-white backdrop-blur-xs transition-colors hover:bg-white/25"
+          className="press grid size-9 place-items-center rounded-full bg-white/15 text-white backdrop-blur-xs transition-colors hover:bg-white/25 lg:hidden"
         >
           <ArrowLeft className="size-4" aria-hidden="true" />
         </Link>
+        <span className="hidden size-9 lg:block" aria-hidden="true" />
         <span className="text-[14px] font-semibold tracking-tight text-white">
           {booking.targetKind === 'event' ? 'Ticket' : 'Class pass'}
         </span>
