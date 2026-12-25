@@ -27,6 +27,7 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^5.0.4",
+    "@zxing/library": "^0.21.3",
     "jsqr": "^1.4.0",
     "tailwindcss": "^4.1.14",
     "typescript": "~5.8.3",
